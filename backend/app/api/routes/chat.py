@@ -1,17 +1,26 @@
+import json
 import logging
+from datetime import timedelta
 from typing import Literal
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.deps import get_user_id
+from app.api.routes.conversations import get_owned_conversation
 from app.core.config import settings
+from app.db.models import ChatMessageRecord, Conversation, utc_now
 from app.db.session import get_db
 from app.services.pipeline import handle_message
 from app.services.support import create_support_ticket
 
 logger = logging.getLogger("app.api.routes.chat")
 router = APIRouter(prefix="/chat", tags=["chat"])
+
+HISTORY_LIMIT = 10
+TITLE_MAX_CHARS = 40
 
 
 class ChatMessage(BaseModel):
@@ -20,8 +29,12 @@ class ChatMessage(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    user_id: str
     message: str
+    conversation_id: str | None = None
+    # Deprecated: the caller is identified by the X-User-Id header, and history
+    # is loaded from the database. Kept so older clients still validate;
+    # `history` is only used for a brand-new conversation (no conversation_id).
+    user_id: str | None = None
     history: list[ChatMessage] = []
 
 
@@ -34,31 +47,106 @@ class ChatResponse(BaseModel):
     support_phone: str | None = None
     sources: list[str] = []
     followup_suggestions: list[str] = []
+    conversation_id: str
+    conversation_title: str
+    message_id: str
+
+
+def make_title(message: str) -> str:
+    """The first message, whitespace-collapsed and cut to about 40 characters
+    on a word boundary, with an ellipsis when shortened."""
+    text = " ".join(message.split())
+    if not text:
+        return "New chat"
+    if len(text) <= TITLE_MAX_CHARS:
+        return text
+    cut = text[: TITLE_MAX_CHARS + 1]
+    space = cut.rfind(" ")
+    # Only break at a space if it doesn't throw away most of the text
+    # (e.g. one very long word).
+    head = cut[:space] if space >= TITLE_MAX_CHARS // 2 else text[:TITLE_MAX_CHARS]
+    return head.rstrip(" .,;:!?-") + "…"
+
+
+def _load_history(db: Session, conversation_id: str) -> list[dict]:
+    rows = db.scalars(
+        select(ChatMessageRecord)
+        .where(ChatMessageRecord.conversation_id == conversation_id)
+        .order_by(ChatMessageRecord.created_at.desc())
+        .limit(HISTORY_LIMIT)
+    ).all()
+    return [{"role": m.role, "content": m.content} for m in reversed(rows)]
 
 
 @router.post("", response_model=ChatResponse)
-def post_chat(request: ChatRequest, db: Session = Depends(get_db)) -> ChatResponse:
-    logger.info("Received POST /chat request. User ID: %s, Message length: %d characters", request.user_id, len(request.message))
+def post_chat(
+    request: ChatRequest,
+    user_id: str = Depends(get_user_id),
+    db: Session = Depends(get_db),
+) -> ChatResponse:
+    logger.info(
+        "Received POST /chat request. User ID: %s, conversation: %s, message length: %d characters",
+        user_id, request.conversation_id or "new", len(request.message),
+    )
+
+    if request.conversation_id:
+        # 404 up front, before spending an LLM call on someone else's chat.
+        get_owned_conversation(db, request.conversation_id, user_id)
+        history = _load_history(db, request.conversation_id)
+    else:
+        history = [{"role": m.role, "content": m.content} for m in request.history][-HISTORY_LIMIT:]
+
     try:
-        history = [{"role": m.role, "content": m.content} for m in request.history]
-        result = handle_message(db, request.user_id, request.message, history)
-        logger.info(
-            "Successfully processed message for User ID: %s. answered_by=%s confidence=%s escalated=%s",
-            request.user_id, result.answered_by, result.confidence, result.escalated,
-        )
-        return ChatResponse(
-            answer=result.answer,
-            confidence=result.confidence,
-            escalated=result.escalated,
-            answered_by=result.answered_by,
-            support_email=settings.support_email if result.escalated else None,
-            support_phone=settings.support_phone if result.escalated else None,
-            sources=result.sources,
-            followup_suggestions=result.followup_suggestions,
-        )
+        result = handle_message(db, user_id, request.message, history)
     except Exception as e:
-        logger.error("Exception occurred while handling chat message for User ID: %s: %s", request.user_id, str(e), exc_info=True)
-        raise e
+        logger.error("Exception occurred while handling chat message for User ID: %s: %s", user_id, str(e), exc_info=True)
+        raise
+
+    # Nothing is saved until the answer exists, so a failed request leaves no
+    # half-written conversation behind and a retry starts clean.
+    if request.conversation_id:
+        # Re-check: the chat may have been deleted while the answer was generated.
+        db.expire_all()
+        conversation = get_owned_conversation(db, request.conversation_id, user_id)
+    else:
+        conversation = Conversation(user_id=user_id, title=make_title(request.message))
+        db.add(conversation)
+
+    asked_at = utc_now()
+    # Distinct timestamps keep the pair in order when sorted by created_at.
+    answered_at = asked_at + timedelta(microseconds=1)
+    user_message = ChatMessageRecord(role="user", content=request.message, created_at=asked_at)
+    assistant_message = ChatMessageRecord(
+        role="assistant",
+        content=result.answer,
+        answered_by=result.answered_by,
+        confidence=result.confidence,
+        escalated=result.escalated,
+        sources_json=json.dumps(result.sources),
+        followups_json=json.dumps(result.followup_suggestions),
+        created_at=answered_at,
+    )
+    conversation.messages.extend([user_message, assistant_message])
+    conversation.updated_at = answered_at
+    db.commit()
+
+    logger.info(
+        "Successfully processed message for User ID: %s. conversation=%s answered_by=%s confidence=%s escalated=%s",
+        user_id, conversation.id, result.answered_by, result.confidence, result.escalated,
+    )
+    return ChatResponse(
+        answer=result.answer,
+        confidence=result.confidence,
+        escalated=result.escalated,
+        answered_by=result.answered_by,
+        support_email=settings.support_email if result.escalated else None,
+        support_phone=settings.support_phone if result.escalated else None,
+        sources=result.sources,
+        followup_suggestions=result.followup_suggestions,
+        conversation_id=conversation.id,
+        conversation_title=conversation.title,
+        message_id=assistant_message.id,
+    )
 
 
 class FeedbackTicketRequest(BaseModel):

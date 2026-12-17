@@ -111,7 +111,14 @@ uvicorn app.main:app --reload
 ```
 
 - `GET /health` — liveness check
-- `POST /chat` — body `{"user_id": "...", "message": "..."}`, returns:
+Every chat endpoint identifies the caller by an `X-User-Id` header (a UUID the
+frontend generates and keeps in localStorage); a missing or invalid header is a `400`.
+
+- `POST /chat` — body `{"message": "...", "conversation_id": "..."}`. Omit
+  `conversation_id` to start a new conversation (titled from the first message);
+  pass it to continue one (the last 10 messages are loaded from the database as
+  history; another user's conversation is a `404`). Both messages are saved once
+  the answer is ready. Returns:
   ```json
   {
     "answer": "...",
@@ -120,16 +127,25 @@ uvicorn app.main:app --reload
     "answered_by": "faq",
     "support_email": null,
     "support_phone": null,
-    "sources": ["common/general.json"]
+    "sources": ["nutrition.json"],
+    "followup_suggestions": [],
+    "conversation_id": "…",
+    "conversation_title": "How much sleep do I need to recover…",
+    "message_id": "…"
   }
   ```
   `confidence` is `null` for FAQ answers (not confidence-gated). `answered_by` is `null` and `support_email`/`support_phone` are populated when `escalated` is `true`.
+- `GET /conversations` — the caller's conversations (`id`, `title`, `updated_at`), most recently active first, max 100
+- `GET /conversations/{id}` — one conversation with all its messages
+- `PATCH /conversations/{id}` — body `{"title": "..."}` (1–100 characters) renames it
+- `DELETE /conversations/{id}` — deletes it and its messages (`204`)
 
 Quick manual check once the server is up:
 
 ```
 curl -s localhost:8000/chat -H 'content-type: application/json' \
-  -d '{"user_id": "dev", "message": "How much sleep do I need to recover from training?"}' | python -m json.tool
+  -H 'X-User-Id: 00000000-0000-4000-8000-000000000000' \
+  -d '{"message": "How much sleep do I need to recover from training?"}' | python -m json.tool
 ```
 
 ## Pipeline internals
