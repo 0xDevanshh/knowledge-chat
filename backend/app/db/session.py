@@ -1,7 +1,8 @@
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, sessionmaker
 
+from app.core import timing
 from app.core.config import settings
 
 
@@ -15,6 +16,14 @@ def _engine_options(url: str) -> dict:
 
 
 engine = create_engine(settings.database_url, **_engine_options(settings.database_url))
+
+
+@event.listens_for(engine, "after_cursor_execute")
+def _count_statement(*_args) -> None:
+    # Every statement is a round trip to the database (see the /chat log line).
+    timing.count("db_queries")
+
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 

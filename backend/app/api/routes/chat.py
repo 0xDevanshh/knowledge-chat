@@ -6,17 +6,18 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, StringConstraints
-from sqlalchemy import select
+from sqlalchemy import insert, select, update
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_optional_user_id, get_user_id
 from app.api.routes.conversations import get_owned_conversation
 from app.api.routes.messages import get_owned_assistant_message
+from app.core import timing
 from app.core.config import settings
-from app.db.models import ChatMessageRecord, Conversation, utc_now
+from app.db.models import ChatMessageRecord, Conversation, new_uuid, utc_now
 from app.db.session import get_db
 from app.services.llm import LLMRateLimitError
-from app.services.pipeline import handle_message
+from app.services.pipeline import ChatResult, handle_message
 from app.services.support import create_support_ticket
 
 logger = logging.getLogger("app.api.routes.chat")
@@ -77,14 +78,80 @@ def make_title(message: str) -> str:
     return head.rstrip(" .,;:!?-") + "…"
 
 
-def _load_history(db: Session, conversation_id: str) -> list[dict]:
-    rows = db.scalars(
-        select(ChatMessageRecord)
-        .where(ChatMessageRecord.conversation_id == conversation_id)
+def _load_owned_history(db: Session, conversation_id: str, user_id: str) -> list[dict]:
+    """The last HISTORY_LIMIT messages of the caller's conversation, oldest
+    first, in one query that also checks ownership; 404 if it isn't theirs."""
+    rows = db.execute(
+        select(ChatMessageRecord.role, ChatMessageRecord.content)
+        .join(Conversation, Conversation.id == ChatMessageRecord.conversation_id)
+        .where(ChatMessageRecord.conversation_id == conversation_id, Conversation.user_id == user_id)
         .order_by(ChatMessageRecord.created_at.desc())
         .limit(HISTORY_LIMIT)
     ).all()
-    return [{"role": m.role, "content": m.content} for m in reversed(rows)]
+    if not rows:
+        # Saved chats always have messages, so this is normally a 404; the
+        # lookup tells a missing chat from an (unexpected) empty one.
+        get_owned_conversation(db, conversation_id, user_id)
+    return [{"role": role, "content": content} for role, content in reversed(rows)]
+
+
+def _save_exchange(
+    db: Session, request: ChatRequest, user_id: str, result: ChatResult
+) -> tuple[str, str, str]:
+    """Save the question and answer (and create or touch the conversation) in
+    one transaction: two statements and one commit, with no reloads.
+
+    Returns (conversation_id, conversation_title, assistant_message_id)."""
+    asked_at = utc_now()
+    # Distinct timestamps keep the pair in order when sorted by created_at.
+    answered_at = asked_at + timedelta(microseconds=1)
+
+    if request.conversation_id:
+        conversation_id = request.conversation_id
+        # Touching the row doubles as the ownership re-check: the chat may
+        # have been deleted while the answer was generated.
+        title = db.execute(
+            update(Conversation)
+            .where(Conversation.id == conversation_id, Conversation.user_id == user_id)
+            .values(updated_at=answered_at)
+            .returning(Conversation.title)
+        ).scalar_one_or_none()
+        if title is None:
+            db.rollback()
+            raise HTTPException(status_code=404, detail="Conversation not found.")
+    else:
+        conversation_id, title = new_uuid(), make_title(request.message)
+        db.execute(
+            insert(Conversation).values(
+                id=conversation_id, user_id=user_id, title=title, created_at=asked_at, updated_at=answered_at
+            )
+        )
+
+    message_id = new_uuid()
+    # Core (table) insert: the ORM's bulk insert drops None values, which
+    # would split the rows into separate statements.
+    db.execute(
+        insert(ChatMessageRecord.__table__),
+        [
+            {
+                # Same keys in both rows, so they go out as one batched INSERT.
+                "id": new_uuid(), "conversation_id": conversation_id, "role": "user",
+                "content": request.message, "answered_by": None, "confidence": None,
+                "escalated": False, "sources_json": "[]",
+                "followups_json": "[]", "cached": False, "created_at": asked_at,
+            },
+            {
+                "id": message_id, "conversation_id": conversation_id, "role": "assistant",
+                "content": result.answer, "answered_by": result.answered_by,
+                "confidence": result.confidence, "escalated": result.escalated,
+                "sources_json": json.dumps(result.sources),
+                "followups_json": json.dumps(result.followup_suggestions),
+                "cached": result.cached, "created_at": answered_at,
+            },
+        ],
+    )
+    db.commit()
+    return conversation_id, title, message_id
 
 
 @router.post("", response_model=ChatResponse)
@@ -93,21 +160,34 @@ def post_chat(
     user_id: str = Depends(get_user_id),
     db: Session = Depends(get_db),
 ) -> ChatResponse:
+    with timing.request_timer() as timings:
+        started = time.perf_counter()
+        response, cached = _post_chat(request, user_id, db)
+        total_ms = (time.perf_counter() - started) * 1000
+    logger.info(
+        "Chat timing: cache=%s total_ms=%.0f pipeline_ms=%.0f cache_lookup_ms=%.0f db_ms=%.0f db_queries=%d",
+        "hit" if cached else "miss", total_ms, timings["pipeline"], timings["cache_lookup"],
+        timings["db"], timings["db_queries"],
+    )
+    return response
+
+
+def _post_chat(request: ChatRequest, user_id: str, db: Session) -> tuple[ChatResponse, bool]:
     logger.info(
         "Received POST /chat request. User ID: %s, conversation: %s, message length: %d characters",
         user_id, request.conversation_id or "new", len(request.message),
     )
 
-    if request.conversation_id:
-        # 404 up front, before spending an LLM call on someone else's chat.
-        get_owned_conversation(db, request.conversation_id, user_id)
-        history = _load_history(db, request.conversation_id)
-    else:
-        history = [{"role": m.role, "content": m.content} for m in request.history][-HISTORY_LIMIT:]
+    with timing.timed("db"):
+        if request.conversation_id:
+            # 404 up front, before spending an LLM call on someone else's chat.
+            history = _load_owned_history(db, request.conversation_id, user_id)
+        else:
+            history = [{"role": m.role, "content": m.content} for m in request.history][-HISTORY_LIMIT:]
 
-    started = time.perf_counter()
     try:
-        result = handle_message(db, user_id, request.message, history)
+        with timing.timed("pipeline"):
+            result = handle_message(db, user_id, request.message, history)
     except LLMRateLimitError as e:
         logger.warning(
             "LLM rate limit or quota reached for User ID: %s (retry_after=%s)", user_id, e.retry_after,
@@ -120,41 +200,16 @@ def post_chat(
 
     # Nothing is saved until the answer exists, so a failed request leaves no
     # half-written conversation behind and a retry starts clean.
-    if request.conversation_id:
-        # Re-check: the chat may have been deleted while the answer was generated.
-        db.expire_all()
-        conversation = get_owned_conversation(db, request.conversation_id, user_id)
-    else:
-        conversation = Conversation(user_id=user_id, title=make_title(request.message))
-        db.add(conversation)
+    with timing.timed("db"):
+        conversation_id, conversation_title, message_id = _save_exchange(db, request, user_id, result)
 
-    asked_at = utc_now()
-    # Distinct timestamps keep the pair in order when sorted by created_at.
-    answered_at = asked_at + timedelta(microseconds=1)
-    user_message = ChatMessageRecord(role="user", content=request.message, created_at=asked_at)
-    assistant_message = ChatMessageRecord(
-        role="assistant",
-        content=result.answer,
-        answered_by=result.answered_by,
-        confidence=result.confidence,
-        escalated=result.escalated,
-        sources_json=json.dumps(result.sources),
-        followups_json=json.dumps(result.followup_suggestions),
-        cached=result.cached,
-        created_at=answered_at,
-    )
-    conversation.messages.extend([user_message, assistant_message])
-    conversation.updated_at = answered_at
-    db.commit()
-
-    latency_ms = round((time.perf_counter() - started) * 1000)
     logger.info(
         "Successfully processed message for User ID: %s. conversation=%s answered_by=%s confidence=%s "
-        "escalated=%s cache=%s latency_ms=%d",
-        user_id, conversation.id, result.answered_by, result.confidence, result.escalated,
-        "hit" if result.cached else "miss", latency_ms,
+        "escalated=%s cache=%s",
+        user_id, conversation_id, result.answered_by, result.confidence, result.escalated,
+        "hit" if result.cached else "miss",
     )
-    return ChatResponse(
+    response = ChatResponse(
         answer=result.answer,
         confidence=result.confidence,
         escalated=result.escalated,
@@ -165,10 +220,11 @@ def post_chat(
         support_phone=settings.support_phone if result.escalated else None,
         sources=result.sources,
         followup_suggestions=result.followup_suggestions,
-        conversation_id=conversation.id,
-        conversation_title=conversation.title,
-        message_id=assistant_message.id,
+        conversation_id=conversation_id,
+        conversation_title=conversation_title,
+        message_id=message_id,
     )
+    return response, result.cached
 
 
 class FeedbackTicketRequest(BaseModel):

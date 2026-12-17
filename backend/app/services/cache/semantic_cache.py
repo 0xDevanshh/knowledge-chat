@@ -34,6 +34,7 @@ import time
 import uuid
 from dataclasses import dataclass, field
 
+from app.core import timing
 from app.core.config import settings
 from app.services.vectorstore.chroma_client import semantic_cache as _collection
 
@@ -166,6 +167,11 @@ def _purge_expired(now: float) -> None:
 
 def lookup(query: str) -> CacheHit | None:
     """A fresh cached answer to the same question, or None (a miss)."""
+    with timing.timed("cache_lookup"):
+        return _lookup(query)
+
+
+def _lookup(query: str) -> CacheHit | None:
     if not settings.semantic_cache_enabled:
         return None
     try:

@@ -20,6 +20,14 @@ semantic_cache = _client.get_or_create_collection(
 )
 
 
+def warm_up_embeddings() -> None:
+    """Load the local embedding model now, so the first request doesn't pay
+    for it. The collections share one model instance; embedding through each
+    is harmless if they don't."""
+    for collection in (faqs, knowledge_base, semantic_cache):
+        collection._embedding_function(["warm up"])
+
+
 class RetrievedChunk(TypedDict):
     document: str
     metadata: dict

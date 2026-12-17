@@ -100,16 +100,19 @@ def test_rows_with_null_cached_read_as_false(client, pipeline):
 # --- request logging -----------------------------------------------------------
 
 
-def test_request_log_has_cache_and_latency(client, pipeline, caplog):
+def test_request_log_has_cache_and_timings(client, pipeline, caplog):
     with caplog.at_level(logging.INFO, logger="app.api.routes.chat"):
         send(client, ALICE, "q1")
         pipeline.result = CACHED_RESULT
         send(client, ALICE, "q2")
-    lines = [r.getMessage() for r in caplog.records if "latency_ms=" in r.getMessage()]
+    lines = [r.getMessage() for r in caplog.records if r.getMessage().startswith("Chat timing:")]
     assert len(lines) == 2
     assert "cache=miss" in lines[0] and "cache=hit" in lines[1]
     for line in lines:
-        assert int(line.rsplit("latency_ms=", 1)[1]) >= 0
+        fields = dict(part.split("=") for part in line.removeprefix("Chat timing: ").split())
+        assert set(fields) == {"cache", "total_ms", "pipeline_ms", "cache_lookup_ms", "db_ms", "db_queries"}
+        assert all(int(fields[k]) >= 0 for k in fields if k != "cache")
+        assert int(fields["total_ms"]) >= int(fields["pipeline_ms"])
 
 
 # --- migration -----------------------------------------------------------------

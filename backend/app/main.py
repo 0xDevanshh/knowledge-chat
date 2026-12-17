@@ -1,4 +1,5 @@
 import logging
+import time
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -10,6 +11,7 @@ from app.api.routes.knowledge_base import router as kb_router
 from app.core.config import settings
 from app.db.migrations import add_missing_columns
 from app.db.session import Base, engine
+from app.services.vectorstore.chroma_client import warm_up_embeddings
 from app.db import models  # noqa: F401 (registers every model on Base.metadata)
 
 # Configure logging
@@ -36,6 +38,15 @@ except Exception as e:
         "will fail until the database is reachable. Check DATABASE_URL in backend/.env.",
         type(e).__name__,
     )
+
+# Load the embedding model at startup rather than on the first request. A
+# failure here only costs that first request the load time.
+try:
+    started = time.perf_counter()
+    warm_up_embeddings()
+    logger.info("Embedding model loaded in %.0f ms.", (time.perf_counter() - started) * 1000)
+except Exception:
+    logger.exception("Embedding model warm-up failed; it will load on first use.")
 
 app.add_middleware(
     CORSMiddleware,
