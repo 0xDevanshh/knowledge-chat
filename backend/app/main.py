@@ -3,6 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.chat import router as chat_router
+from app.api.routes.conversations import router as conversations_router
 from app.api.routes.knowledge_base import router as kb_router
 from app.core.config import settings
 from app.db.session import Base, engine
@@ -40,6 +41,7 @@ app.add_middleware(
 )
 
 app.include_router(chat_router)
+app.include_router(conversations_router)
 if settings.enable_kb_manager:
     app.include_router(kb_router)
 else:
