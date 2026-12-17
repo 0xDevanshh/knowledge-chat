@@ -34,7 +34,7 @@ def _retrieval_score(hits: list[dict]) -> float:
 def _llm_context_score(query: str, hits: list[dict], fallback: float) -> float:
     context = "\n\n".join(h["document"] for h in hits)
     user_prompt = f"Question: {query}\n\nContext:\n{context}"
-    raw = chat_completion(_SYSTEM_PROMPT, user_prompt, temperature=0).strip()
+    raw = chat_completion(_SYSTEM_PROMPT, user_prompt, temperature=0, fast=True).strip()
     # Models sometimes ignore the "number only" instruction and add a stray
     # word or explanation despite it; pull the first number out rather than
     # requiring an exact match so that doesn't zero out an otherwise-good score.

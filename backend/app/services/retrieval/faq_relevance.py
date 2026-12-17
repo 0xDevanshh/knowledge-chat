@@ -44,7 +44,7 @@ def check_faq_relevance(state: ChatState) -> dict:
 
     query = state["refined_query"]
     user_prompt = f"User's question: {query}\n\nCandidates:\n{_format_candidates(hits)}"
-    raw = chat_completion(_SYSTEM_PROMPT, user_prompt, temperature=0).strip()
+    raw = chat_completion(_SYSTEM_PROMPT, user_prompt, temperature=0, fast=True).strip()
 
     match = _NUMBER_RE.search(raw)
     index = int(match.group()) if match else 0

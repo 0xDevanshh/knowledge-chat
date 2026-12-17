@@ -16,7 +16,7 @@ from app.services.followup import (
 from app.services.graph.state import ChatState
 from app.services.query_understanding import refine_and_classify
 from app.services.retrieval.confidence import confidence_router, score_confidence
-from app.services.retrieval.faq_layer import faq_router, faq_search
+from app.services.retrieval.faq_layer import faq_direct_answer, faq_router, faq_search
 from app.services.retrieval.faq_relevance import check_faq_relevance, faq_relevance_router
 from app.services.retrieval.kb_layer import kb_router, kb_search
 from app.services.support import make_escalate_node
@@ -57,6 +57,7 @@ def build_graph(db: Session):
     graph.add_node("cache_lookup", cache_lookup)
     graph.add_node("chitchat", chitchat_reply)
     graph.add_node("faq_search", faq_search)
+    graph.add_node("faq_direct_answer", faq_direct_answer)
     graph.add_node("check_faq_relevance", check_faq_relevance)
     graph.add_node("kb_search", kb_search)
     graph.add_node("score_confidence", score_confidence)
@@ -88,7 +89,13 @@ def build_graph(db: Session):
     graph.add_conditional_edges(
         "faq_search",
         faq_router,
-        {"found": "check_faq_relevance", "retry": "faq_search", "give_up": "kb_search"},
+        {
+            # A near-exact FAQ question: its stored answer, no LLM call.
+            "direct": "faq_direct_answer",
+            "found": "check_faq_relevance",
+            "retry": "faq_search",
+            "give_up": "kb_search",
+        },
     )
     graph.add_conditional_edges(
         "check_faq_relevance",
@@ -118,6 +125,7 @@ def build_graph(db: Session):
 
     graph.add_edge("chitchat", END)
     graph.add_edge("synthesize", "cache_store")
+    graph.add_edge("faq_direct_answer", "cache_store")
     graph.add_edge("cache_store", END)
     graph.add_edge("escalate", END)
 

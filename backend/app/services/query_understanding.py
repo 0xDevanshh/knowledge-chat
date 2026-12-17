@@ -80,7 +80,7 @@ def refine_and_classify(
         else message
     )
 
-    raw = chat_completion(_build_system_prompt(categories), user_prompt).strip()
+    raw = chat_completion(_build_system_prompt(categories), user_prompt, fast=True).strip()
     try:
         # Tolerate accidental markdown code fences around the JSON.
         cleaned = raw.strip("`").removeprefix("json").strip() if raw.startswith("```") else raw

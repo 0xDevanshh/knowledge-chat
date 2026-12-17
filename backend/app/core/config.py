@@ -9,6 +9,18 @@ class Settings(BaseSettings):
 
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
+    # Smaller, faster model for the short classification calls (query
+    # refinement, FAQ relevance, KB confidence). The answer itself and
+    # chitchat/follow-up replies keep groq_model.
+    groq_fast_model: str = "openai/gpt-oss-20b"
+    # gpt-oss models reason before answering; "low" keeps that short. Ignored
+    # for models without reasoning; empty string sends nothing.
+    llm_reasoning_effort: str = "low"
+    # Cap on generated tokens per call (reasoning tokens count toward it).
+    llm_max_tokens: int = 2048
+    # Retries the Groq client makes itself (it also waits out rate limits);
+    # kept low so a rate-limited request fails fast with a clear 503.
+    llm_max_retries: int = 1
 
     # +psycopg2 matches the driver in requirements.txt (a bare postgresql:// makes
     # SQLAlchemy 2.1 look for psycopg 3, which isn't installed).
@@ -43,6 +55,10 @@ class Settings(BaseSettings):
     # Cosine distance thresholds (lower = stricter match). Loosened by
     # retry_loosen_factor on the second attempt of each layer.
     faq_distance_threshold: float = 0.35
+    # A FAQ question this close (and passing the cache's contrast-word guard)
+    # is answered with its stored answer directly: no relevance check and no
+    # synthesis call. 0 disables.
+    faq_direct_answer_distance: float = 0.15
     kb_distance_threshold: float = 0.45
     retry_loosen_factor: float = 1.4
     max_layer_attempts: int = 2

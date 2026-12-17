@@ -5,7 +5,7 @@ from groq import Groq
 
 from app.core.config import settings
 
-_client = Groq(api_key=settings.groq_api_key)
+_client = Groq(api_key=settings.groq_api_key, max_retries=settings.llm_max_retries)
 
 _RATE_LIMIT_CODES = {"rate_limit_exceeded", "insufficient_quota", "quota_exceeded"}
 
@@ -38,16 +38,31 @@ def _is_rate_limit(err: groq.APIStatusError) -> bool:
     return code in _RATE_LIMIT_CODES
 
 
+def _request_options(model: str, temperature: float | None) -> dict:
+    options: dict = {"max_completion_tokens": settings.llm_max_tokens}
+    if temperature is not None:
+        options["temperature"] = temperature
+    # Only gpt-oss models accept reasoning_effort; others reject the parameter.
+    if settings.llm_reasoning_effort and model.startswith("openai/gpt-oss"):
+        options["reasoning_effort"] = settings.llm_reasoning_effort
+    return options
+
+
 def chat_completion(
     system_prompt: str,
     user_prompt: str,
     temperature: float | None = None,
+    *,
+    fast: bool = False,
 ) -> str:
-    kwargs = {} if temperature is None else {"temperature": temperature}
+    """One chat completion. `fast` uses the smaller model, for short
+    classification-style calls whose output is a label or a little JSON."""
+    model = settings.groq_fast_model if fast else settings.groq_model
+    kwargs = _request_options(model, temperature)
 
     try:
         response = _client.chat.completions.create(
-            model=settings.groq_model,
+            model=model,
             messages=[
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_prompt},
