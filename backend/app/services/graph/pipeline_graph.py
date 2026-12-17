@@ -1,6 +1,7 @@
 from langgraph.graph import END, StateGraph
 from sqlalchemy.orm import Session
 
+from app.services.cache.graph_nodes import cache_lookup, cache_precheck, cache_router
 from app.services.chitchat import chitchat_reply
 from app.services.followup import (
     escalation_decision_router,
@@ -46,7 +47,9 @@ def build_graph(db: Session):
     cycle, so there's no need for LangGraph checkpointing/persistence here."""
     graph = StateGraph(ChatState)
 
+    graph.add_node("cache_precheck", cache_precheck)
     graph.add_node("refine_and_classify", _refine_and_classify_node)
+    graph.add_node("cache_lookup", cache_lookup)
     graph.add_node("chitchat", chitchat_reply)
     graph.add_node("faq_search", faq_search)
     graph.add_node("check_faq_relevance", check_faq_relevance)
@@ -57,11 +60,23 @@ def build_graph(db: Session):
     graph.add_node("suggest_followups", suggest_followups)
     graph.add_node("escalate", make_escalate_node(db))
 
-    graph.set_entry_point("refine_and_classify")
+    # Semantic cache: the raw first message is checked before any LLM call;
+    # every question is checked again once refined. A hit ends the run.
+    graph.set_entry_point("cache_precheck")
+    graph.add_conditional_edges(
+        "cache_precheck",
+        cache_router,
+        {"hit": END, "miss": "refine_and_classify"},
+    )
     graph.add_conditional_edges(
         "refine_and_classify",
         _chitchat_router,
-        {"chitchat": "chitchat", "question": "faq_search"},
+        {"chitchat": "chitchat", "question": "cache_lookup"},
+    )
+    graph.add_conditional_edges(
+        "cache_lookup",
+        cache_router,
+        {"hit": END, "miss": "faq_search"},
     )
 
     graph.add_conditional_edges(

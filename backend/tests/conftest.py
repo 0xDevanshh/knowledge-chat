@@ -41,6 +41,27 @@ def client():
         yield c
 
 
+_LLM_CALLERS = (
+    "app.services.query_understanding",
+    "app.services.chitchat",
+    "app.services.followup",
+    "app.services.synthesis",
+    "app.services.retrieval.faq_relevance",
+    "app.services.retrieval.confidence",
+)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_llm(monkeypatch):
+    """Tests must never call Groq: any LLM call that a test didn't mock fails."""
+
+    def refuse(*_args, **_kwargs):
+        raise AssertionError("Unmocked LLM call in a test")
+
+    for module in _LLM_CALLERS:
+        monkeypatch.setattr(f"{module}.chat_completion", refuse)
+
+
 @pytest.fixture(autouse=True)
 def _isolated_kb_state():
     """Every test starts and ends with an empty KB registry, no chat history, tickets or cached answers,

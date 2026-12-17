@@ -30,3 +30,7 @@ class ChatState(TypedDict, total=False):
     escalation_reason: Literal["not_found", "low_confidence"] | None
     sources: list[str]
     followup_suggestions: list[str]
+
+    # Semantic cache: answered from the cache, and how close the match was.
+    cached: bool
+    cache_similarity: float | None
