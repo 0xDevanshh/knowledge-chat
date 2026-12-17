@@ -1,5 +1,5 @@
-// Wire types mirror the Pydantic models in backend/app/api/routes/chat.py.
-// Keep them in sync when the backend changes.
+// Wire types mirror the Pydantic models in backend/app/api/routes/chat.py and
+// conversations.py. Keep them in sync when the backend changes.
 
 export type ChatRole = "user" | "assistant";
 
@@ -11,9 +11,11 @@ export interface ChatHistoryItem {
 }
 
 export interface ChatRequest {
-  user_id: string;
   message: string;
-  history: ChatHistoryItem[];
+  /** Omit to start a new conversation; the response carries its id. */
+  conversation_id?: string | null;
+  /** Only read by the backend for a new conversation; otherwise history comes from the database. */
+  history?: ChatHistoryItem[];
 }
 
 export interface ChatResponse {
@@ -25,6 +27,41 @@ export interface ChatResponse {
   support_phone: string | null;
   sources: string[];
   followup_suggestions: string[];
+  conversation_id: string;
+  conversation_title: string;
+  /** Id of the saved assistant message. */
+  message_id: string;
+}
+
+export interface ConversationSummary {
+  id: string;
+  title: string;
+  /** ISO 8601, UTC. */
+  updated_at: string;
+}
+
+export interface MessageRecord {
+  id: string;
+  role: ChatRole;
+  content: string;
+  answered_by: AnsweredBy;
+  confidence: number | null;
+  escalated: boolean;
+  support_email: string | null;
+  support_phone: string | null;
+  sources: string[];
+  followup_suggestions: string[];
+  feedback: Feedback;
+  /** ISO 8601, UTC. */
+  created_at: string;
+}
+
+export interface ConversationDetail {
+  id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+  messages: MessageRecord[];
 }
 
 export interface TicketRequest {
@@ -43,9 +80,9 @@ export interface HealthResponse {
   status: string;
 }
 
-// Frontend-only types (persisted to localStorage).
-
 export type Feedback = "up" | "down" | null;
+
+// Frontend-only types.
 
 export interface Message {
   id: string;
@@ -63,12 +100,15 @@ export interface Message {
   feedback?: Feedback;
 }
 
-export interface Conversation {
-  id: string;
+/** One row in the sidebar's history list. */
+export interface ConversationItem {
+  /** Stable client key. Equals `id` for chats loaded from the server; a
+   *  temporary key for a chat started in this tab (kept after it gets an id
+   *  so the row isn't remounted). */
+  key: string;
+  /** Server id, or null while a new chat's first answer is pending. */
+  id: string | null;
   title: string;
-  messages: Message[];
-  /** Epoch milliseconds. */
-  createdAt: number;
-  /** Epoch milliseconds. */
+  /** Epoch milliseconds of the last message. */
   updatedAt: number;
 }

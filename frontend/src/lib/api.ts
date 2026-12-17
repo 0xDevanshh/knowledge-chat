@@ -1,10 +1,13 @@
 import type {
   ChatRequest,
   ChatResponse,
+  ConversationDetail,
+  ConversationSummary,
   HealthResponse,
   TicketRequest,
   TicketResponse,
 } from "@/lib/types";
+import { getUserId } from "@/lib/user-id";
 
 // Must be a literal `process.env.NEXT_PUBLIC_*` access so Next.js inlines it
 // into the client bundle at build time.
@@ -15,6 +18,7 @@ export const API_BASE_URL = (
 const CHAT_TIMEOUT_MS = 60_000;
 const HEALTH_TIMEOUT_MS = 5_000;
 const DEFAULT_TIMEOUT_MS = 60_000;
+const CONVERSATIONS_TIMEOUT_MS = 15_000;
 
 /**
  * Every failure from `request()` except a caller-initiated abort.
@@ -79,7 +83,7 @@ async function errorFromResponse(res: Response): Promise<ApiError> {
 }
 
 interface RequestOptions {
-  method?: "GET" | "POST";
+  method?: "GET" | "POST" | "PATCH" | "DELETE";
   body?: unknown;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -104,9 +108,17 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     try {
       res = await fetch(`${API_BASE_URL}${path}`, {
         method,
-        headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
+        headers: {
+          Accept: "application/json",
+          // Identifies this browser's chats; required by every chat endpoint.
+          "X-User-Id": getUserId(),
+          ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+        },
         body: body === undefined ? undefined : JSON.stringify(body),
         signal: controller.signal,
+        // Renames and deletes update the UI optimistically, so they must
+        // finish even if the user reloads or leaves right after.
+        keepalive: method === "PATCH" || method === "DELETE",
       });
     } catch (err) {
       if (timedOut) {
@@ -118,6 +130,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     }
 
     if (!res.ok) throw await errorFromResponse(res);
+    // No Content (e.g. DELETE).
+    if (res.status === 204) return undefined as T;
 
     try {
       const data: unknown = await res.json();
@@ -151,4 +165,30 @@ export function sendChatMessage(req: ChatRequest, signal?: AbortSignal): Promise
 
 export function createSupportTicket(req: TicketRequest): Promise<TicketResponse> {
   return request<TicketResponse>("/chat/feedback/ticket", { method: "POST", body: req });
+}
+
+export function listConversations(signal?: AbortSignal): Promise<ConversationSummary[]> {
+  return request<ConversationSummary[]>("/conversations", { signal, timeoutMs: CONVERSATIONS_TIMEOUT_MS });
+}
+
+export function getConversation(id: string, signal?: AbortSignal): Promise<ConversationDetail> {
+  return request<ConversationDetail>(`/conversations/${encodeURIComponent(id)}`, {
+    signal,
+    timeoutMs: CONVERSATIONS_TIMEOUT_MS,
+  });
+}
+
+export function renameConversation(id: string, title: string): Promise<ConversationSummary> {
+  return request<ConversationSummary>(`/conversations/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: { title },
+    timeoutMs: CONVERSATIONS_TIMEOUT_MS,
+  });
+}
+
+export function deleteConversation(id: string): Promise<void> {
+  return request<void>(`/conversations/${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    timeoutMs: CONVERSATIONS_TIMEOUT_MS,
+  });
 }

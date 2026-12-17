@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUpIcon, SquareIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,9 @@ export function Composer({
   className,
 }: ComposerProps) {
   const [value, setValue] = useState("");
+  // Unique per instance: Next keeps recently visited chats mounted (hidden),
+  // so several composers can be in the DOM at once.
+  const inputId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const canSend = !disabled && !isLoading && value.trim() !== "";
 
@@ -67,11 +70,12 @@ export function Composer({
         onSubmit={handleSubmit}
         className="flex items-end gap-2 rounded-3xl border border-border bg-background py-2 pr-2 pl-4 dark:border-transparent dark:bg-secondary"
       >
-        <label htmlFor="composer-input" className="sr-only">
+        <label htmlFor={inputId} className="sr-only">
           Message
         </label>
         <textarea
-          id="composer-input"
+          id={inputId}
+          data-slot="composer-input"
           ref={textareaRef}
           rows={1}
           value={value}

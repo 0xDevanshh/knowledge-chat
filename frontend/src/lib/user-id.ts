@@ -7,7 +7,7 @@ const STORAGE_KEY = "knowledge-chat:user-id";
 let memoryId: string | null = null;
 
 /**
- * Anonymous per-browser id sent as `user_id` to the backend. Created once and
+ * Anonymous per-browser id, sent to the backend as the `X-User-Id` header. Created once and
  * kept in localStorage. Call it from client code (effects/event handlers):
  * during server rendering it returns a throwaway id that is never cached, so
  * no id is ever shared between requests on the server.

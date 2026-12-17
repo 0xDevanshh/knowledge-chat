@@ -1,8 +1,12 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { BookOpenTextIcon, PanelLeftIcon, SearchIcon, SquarePenIcon } from "lucide-react";
 
+import { useChatStore } from "@/components/conversations-provider";
+import { ChatHistory, ChatHistorySkeleton } from "@/components/sidebar/chat-history";
+import { SearchChatsDialog } from "@/components/sidebar/search-chats-dialog";
 import { ThemeMenu } from "@/components/theme-menu";
 import { Button } from "@/components/ui/button";
 import {
@@ -11,7 +15,6 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
-  SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
   SidebarMenuButton,
@@ -28,12 +31,15 @@ function isNewChatShortcut(e: KeyboardEvent): boolean {
 export function AppSidebar() {
   const { state, isMobile, setOpenMobile, toggleSidebar } = useSidebar();
   const collapsed = state === "collapsed" && !isMobile;
+  const store = useChatStore();
+  const router = useRouter();
+  const [searchOpen, setSearchOpen] = useState(false);
 
   const handleNewChat = useCallback(() => {
-    // Real behaviour arrives with conversation state (step 7).
-    console.log("New chat");
+    store.newChat();
+    router.push("/");
     if (isMobile) setOpenMobile(false);
-  }, [isMobile, setOpenMobile]);
+  }, [store, router, isMobile, setOpenMobile]);
 
   // Registered here, outside the mobile Sheet's content, so it works whether
   // or not the drawer is open.
@@ -100,8 +106,7 @@ export function AppSidebar() {
                 </SidebarMenuButton>
               </SidebarMenuItem>
               <SidebarMenuItem>
-                {/* Non-functional placeholder until chat search exists. */}
-                <SidebarMenuButton tooltip="Search chats">
+                <SidebarMenuButton tooltip="Search chats" aria-haspopup="dialog" onClick={() => setSearchOpen(true)}>
                   <SearchIcon />
                   <span>Search chats</span>
                 </SidebarMenuButton>
@@ -110,12 +115,11 @@ export function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup className="group-data-[collapsible=icon]:hidden">
-          <SidebarGroupLabel className="text-muted-foreground">Chats</SidebarGroupLabel>
-          <SidebarGroupContent>
-            <p className="px-2 py-1.5 text-sm text-muted-foreground">No conversations yet</p>
-          </SidebarGroupContent>
-        </SidebarGroup>
+        {/* The list reads the URL (active row); under /c/[id] that isn't known
+            at build time, so it must sit inside Suspense (cacheComponents). */}
+        <Suspense fallback={<ChatHistorySkeleton />}>
+          <ChatHistory />
+        </Suspense>
       </SidebarContent>
 
       <SidebarFooter>
@@ -125,6 +129,8 @@ export function AppSidebar() {
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
+
+      <SearchChatsDialog open={searchOpen} onOpenChange={setSearchOpen} />
     </Sidebar>
   );
 }
