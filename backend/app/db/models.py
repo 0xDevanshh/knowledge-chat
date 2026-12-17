@@ -105,6 +105,9 @@ class ChatMessageRecord(Base):
     sources_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     followups_json: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     feedback: Mapped[str | None] = mapped_column(String(8), nullable=True)  # up | down | None
+    # True when the answer was served from the semantic cache. Nullable so the
+    # startup migration can add it to existing tables; NULL reads as False.
+    cached: Mapped[bool | None] = mapped_column(Boolean, nullable=True, default=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")

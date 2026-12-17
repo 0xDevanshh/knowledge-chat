@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 from datetime import timedelta
 from typing import Annotated, Literal
 
@@ -43,7 +44,12 @@ class ChatResponse(BaseModel):
     answer: str
     confidence: float | None = None
     escalated: bool
+    # The original source (faq/kb), also on a cache hit.
     answered_by: Literal["faq", "kb"] | None = None
+    # True when served from the semantic cache; similarity is 1 - cosine
+    # distance between this question and the cached one.
+    cached: bool = False
+    cache_similarity: float | None = None
     support_email: str | None = None
     support_phone: str | None = None
     sources: list[str] = []
@@ -97,6 +103,7 @@ def post_chat(
     else:
         history = [{"role": m.role, "content": m.content} for m in request.history][-HISTORY_LIMIT:]
 
+    started = time.perf_counter()
     try:
         result = handle_message(db, user_id, request.message, history)
     except Exception as e:
@@ -125,21 +132,27 @@ def post_chat(
         escalated=result.escalated,
         sources_json=json.dumps(result.sources),
         followups_json=json.dumps(result.followup_suggestions),
+        cached=result.cached,
         created_at=answered_at,
     )
     conversation.messages.extend([user_message, assistant_message])
     conversation.updated_at = answered_at
     db.commit()
 
+    latency_ms = round((time.perf_counter() - started) * 1000)
     logger.info(
-        "Successfully processed message for User ID: %s. conversation=%s answered_by=%s confidence=%s escalated=%s",
+        "Successfully processed message for User ID: %s. conversation=%s answered_by=%s confidence=%s "
+        "escalated=%s cache=%s latency_ms=%d",
         user_id, conversation.id, result.answered_by, result.confidence, result.escalated,
+        "hit" if result.cached else "miss", latency_ms,
     )
     return ChatResponse(
         answer=result.answer,
         confidence=result.confidence,
         escalated=result.escalated,
         answered_by=result.answered_by,
+        cached=result.cached,
+        cache_similarity=result.cache_similarity,
         support_email=settings.support_email if result.escalated else None,
         support_phone=settings.support_phone if result.escalated else None,
         sources=result.sources,

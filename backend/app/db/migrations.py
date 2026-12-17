@@ -16,6 +16,7 @@ logger = logging.getLogger("app.db.migrations")
 _ADDED_COLUMNS: list[tuple[str, str, str]] = [
     ("support_tickets", "message_id", "VARCHAR(36)"),
     ("support_tickets", "user_comment", "TEXT"),
+    ("chat_messages", "cached", "BOOLEAN"),
 ]
 
 

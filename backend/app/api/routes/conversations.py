@@ -37,6 +37,7 @@ class MessageOut(BaseModel):
     sources: list[str] = []
     followup_suggestions: list[str] = []
     feedback: Literal["up", "down"] | None = None
+    cached: bool = False
     created_at: datetime
 
 
@@ -78,6 +79,7 @@ def message_out(m: ChatMessageRecord) -> MessageOut:
         sources=_json_list(m.sources_json),
         followup_suggestions=_json_list(m.followups_json),
         feedback=m.feedback,
+        cached=bool(m.cached),
         created_at=as_utc(m.created_at),
     )
 

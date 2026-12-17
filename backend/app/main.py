@@ -2,6 +2,7 @@ import logging
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.api.routes.cache import router as cache_router
 from app.api.routes.chat import router as chat_router
 from app.api.routes.conversations import router as conversations_router
 from app.api.routes.messages import router as messages_router
@@ -48,8 +49,9 @@ app.include_router(conversations_router)
 app.include_router(messages_router)
 if settings.enable_kb_manager:
     app.include_router(kb_router)
+    app.include_router(cache_router)
 else:
-    logger.info("Knowledge-base manager API disabled (ENABLE_KB_MANAGER=false)")
+    logger.info("Knowledge-base manager and cache admin APIs disabled (ENABLE_KB_MANAGER=false)")
 
 
 @app.get("/health")
