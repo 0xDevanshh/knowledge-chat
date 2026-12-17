@@ -1,0 +1,24 @@
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+python-dotenv
+python-multipart
+groq
+chromadb
+sqlalchemy
+psycopg2-binary
+pypdf
+docx2txt
+pysqlite3-binary; sys_platform == "linux"
+tokenizers<1
+langgraph
+langchain
+langchain-community
+langchain-text-splitters
+langchain-openai
+openai
+
+# Testing
+pytest
+httpx

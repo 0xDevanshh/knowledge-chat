@@ -1,0 +1,19 @@
+# Python
+backend/.venv/
+backend/__pycache__/
+backend/**/__pycache__/
+backend/*.egg-info/
+backend/.env
+.pytest_cache/
+
+# Chroma persisted data
+backend/chroma_data/
+
+# Local SQLite dev database (support tickets)
+backend/chatbot.db
+
+# Editor / OS
+.DS_Store
+.vscode/*
+!.vscode/extensions.json
+.idea
