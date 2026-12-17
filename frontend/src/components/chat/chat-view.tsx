@@ -2,17 +2,22 @@
 
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { MessageSquareOffIcon, SquarePenIcon } from "lucide-react";
+import { ArrowDownIcon, MessageSquareOffIcon, SquarePenIcon } from "lucide-react";
+import { toast } from "sonner";
 
 import { ChatHeader } from "@/components/chat/chat-header";
 import { ChatSkeleton } from "@/components/chat/chat-skeleton";
 import { Composer } from "@/components/chat/composer";
+import { ConnectionBanner } from "@/components/chat/connection-banner";
 import { EmptyState } from "@/components/chat/empty-state";
 import { MessageList } from "@/components/chat/message-list";
 import { useChatStore, useChatStoreState } from "@/components/conversations-provider";
 import { Button } from "@/components/ui/button";
 import { SidebarInset } from "@/components/ui/sidebar";
 import { useAutoScroll } from "@/hooks/use-auto-scroll";
+import { useConnection } from "@/hooks/use-connection";
+import { useScrolledUp } from "@/hooks/use-scrolled-up";
+import { cn } from "@/lib/utils";
 
 const APP_TITLE = "Knowledge Chat";
 
@@ -22,6 +27,7 @@ export function ChatFrame({ children, scrollRef }: { children: ReactNode; scroll
     // The inset is the scroll container, so the header and composer can stick to it.
     <SidebarInset ref={scrollRef} className="h-dvh overflow-y-auto">
       <ChatHeader />
+      <ConnectionBanner />
       {children}
     </SidebarInset>
   );
@@ -47,6 +53,8 @@ export function ChatView({ conversationId: routeParam }: { conversationId?: stri
   const router = useRouter();
   const pathname = usePathname();
   const scrollRef = useRef<HTMLElement>(null);
+  const offline = useConnection().status === "offline";
+  const scrolledUp = useScrolledUp(scrollRef);
 
   // The "/" page can be showing a /c/[id] URL: after a new chat's URL was
   // swapped in place, or when Back returns to such a history entry (which
@@ -87,7 +95,21 @@ export function ChatView({ conversationId: routeParam }: { conversationId?: stri
   // bottom right after the user sends.
   useAutoScroll(scrollRef, `${key}:${messages.length}:${isSending}:${failedMessageId}`, messages.at(-1)?.role === "user");
 
-  const send = (text: string) => store.send(conversationId, text);
+  const send = (text: string) => {
+    // The composer blocks this already; follow-up suggestions land here too.
+    if (offline) {
+      toast.error("Can't reach the server. Try again when it's back.");
+      return;
+    }
+    store.send(conversationId, text);
+  };
+
+  const scrollToBottom = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollTo({ top: el.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+  };
   const startNewChat = () => {
     store.newChat();
     router.push("/");
@@ -116,7 +138,7 @@ export function ChatView({ conversationId: routeParam }: { conversationId?: stri
       </CenteredNotice>
     );
   } else if (messages.length === 0) {
-    body = <EmptyState onSend={send} />;
+    body = <EmptyState onSend={send} offline={offline} />;
   } else {
     body = (
       <>
@@ -130,9 +152,32 @@ export function ChatView({ conversationId: routeParam }: { conversationId?: stri
             onFeedback={(messageId, feedback) => store.setFeedback(conversationId, messageId, feedback)}
           />
         </div>
-        <div className="sticky bottom-0 bg-background px-4 pb-3">
-          {/* key: a fresh composer (empty, focused) for each chat. */}
-          <Composer key={key} onSend={send} isLoading={isSending} onStop={() => store.stop(conversationId)} autoFocus />
+        {/* Bottom padding clears the home indicator on notched phones. */}
+        <div className="sticky bottom-0 bg-background px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <button
+            type="button"
+            onClick={scrollToBottom}
+            aria-label="Scroll to bottom"
+            aria-hidden={!scrolledUp}
+            inert={!scrolledUp}
+            data-state={scrolledUp ? "visible" : "hidden"}
+            className={cn(
+              "absolute bottom-full left-1/2 mb-3 flex size-9 -translate-x-1/2 items-center justify-center rounded-full border border-border bg-background text-foreground shadow-md transition-[opacity,translate] duration-200 outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none",
+              scrolledUp ? "translate-y-0 opacity-100" : "pointer-events-none translate-y-1 opacity-0",
+            )}
+          >
+            <ArrowDownIcon className="size-4" aria-hidden />
+          </button>
+          {/* key: a fresh composer (empty) for each chat. Refocused when an answer arrives (desktop). */}
+          <Composer
+            key={key}
+            onSend={send}
+            isLoading={isSending}
+            offline={offline}
+            onStop={() => store.stop(conversationId)}
+            autoFocus
+            focusKey={isSending ? null : messages.length}
+          />
         </div>
       </>
     );

@@ -13,7 +13,7 @@ import type { Feedback, Message as MessageType } from "@/lib/types";
 export function UserMessage({ message }: { message: MessageType }) {
   return (
     <div className="flex justify-end">
-      <div className="max-w-[70%] rounded-3xl bg-secondary px-5 py-2.5 break-words whitespace-pre-wrap">
+      <div className="max-w-[70%] min-w-0 rounded-3xl bg-secondary px-5 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
         <span className="sr-only">You said: </span>
         {message.content}
       </div>
@@ -53,7 +53,7 @@ export function AssistantMessage({
   };
 
   return (
-    <div className="group/message flex flex-col gap-3">
+    <div className="group/message flex min-w-0 flex-col gap-3">
       <div>
         <span className="sr-only">Knowledge Chat said: </span>
         <Markdown>{message.content}</Markdown>

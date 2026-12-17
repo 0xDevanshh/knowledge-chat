@@ -3,6 +3,7 @@
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import { ChatStore, type StoreState } from "@/lib/chat-store";
+import { connection } from "@/lib/connection";
 
 const StoreContext = createContext<ChatStore | null>(null);
 
@@ -13,6 +14,9 @@ export function ConversationsProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     store.loadList();
   }, [store]);
+
+  // Backend health checks for the connection banner.
+  useEffect(() => connection.start(), []);
 
   return <StoreContext.Provider value={store}>{children}</StoreContext.Provider>;
 }

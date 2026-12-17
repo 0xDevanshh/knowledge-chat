@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { ArrowUpIcon, SquareIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -13,8 +13,24 @@ interface ComposerProps {
   /** A reply is being fetched: Enter won't send, and the button becomes Stop. */
   isLoading?: boolean;
   onStop?: () => void;
+  /** The server is unreachable: typing still works, sending doesn't. */
+  offline?: boolean;
+  /** Focus on mount, and again whenever `focusKey` changes. Desktop only. */
   autoFocus?: boolean;
+  focusKey?: unknown;
   className?: string;
+}
+
+/** A real mouse/trackpad: focusing on a touch device would pop up the keyboard. */
+function isDesktop() {
+  return window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+}
+
+/** Don't steal focus from another field, a menu or a dialog. */
+function focusIsBusy() {
+  const active = document.activeElement;
+  if (!active || active === document.body) return false;
+  return active.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"], [role="menu"]') !== null;
 }
 
 /** Grow with the content; CSS `max-h` caps it at ~8 lines, after which it scrolls. */
@@ -28,7 +44,9 @@ export function Composer({
   disabled = false,
   isLoading = false,
   onStop,
+  offline = false,
   autoFocus = false,
+  focusKey,
   className,
 }: ComposerProps) {
   const [value, setValue] = useState("");
@@ -36,7 +54,12 @@ export function Composer({
   // so several composers can be in the DOM at once.
   const inputId = useId();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const canSend = !disabled && !isLoading && value.trim() !== "";
+  const canSend = !disabled && !offline && !isLoading && value.trim() !== "";
+
+  useEffect(() => {
+    if (!autoFocus || !isDesktop() || focusIsBusy()) return;
+    textareaRef.current?.focus({ preventScroll: true });
+  }, [autoFocus, focusKey]);
 
   function send() {
     const text = value.trim();
@@ -79,7 +102,6 @@ export function Composer({
           ref={textareaRef}
           rows={1}
           value={value}
-          autoFocus={autoFocus}
           placeholder="Ask anything"
           onChange={(e) => {
             setValue(e.target.value);
@@ -112,15 +134,18 @@ export function Composer({
                 <Button
                   type="submit"
                   size="icon"
-                  aria-label="Send message"
-                  disabled={!canSend}
-                  className="size-9 shrink-0 rounded-full disabled:bg-foreground/15 disabled:text-foreground/40 disabled:opacity-100"
+                  aria-label={offline ? "Send message (unavailable: can't reach the server)" : "Send message"}
+                  // Offline: aria-disabled (not disabled) so it can still be
+                  // hovered/focused to show the tooltip explaining why.
+                  disabled={!canSend && !offline}
+                  aria-disabled={offline || undefined}
+                  className="size-9 shrink-0 rounded-full disabled:bg-foreground/15 disabled:text-foreground/40 disabled:opacity-100 aria-disabled:cursor-not-allowed aria-disabled:bg-foreground/15 aria-disabled:text-foreground/40 aria-disabled:hover:bg-foreground/15"
                 />
               }
             >
               <ArrowUpIcon className="size-5" />
             </TooltipTrigger>
-            <TooltipContent side="top">Send message</TooltipContent>
+            <TooltipContent side="top">{offline ? "Can't reach the server" : "Send message"}</TooltipContent>
           </Tooltip>
         )}
       </form>

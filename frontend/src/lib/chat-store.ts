@@ -11,6 +11,7 @@ import {
   setMessageFeedback,
 } from "@/lib/api";
 import { toHistory } from "@/lib/chat-history";
+import { connection } from "@/lib/connection";
 import { makeTitle } from "@/lib/conversation-title";
 import { createId } from "@/lib/id";
 import type { ChatResponse, ConversationItem, Feedback, Message, MessageRecord } from "@/lib/types";
@@ -294,6 +295,8 @@ export class ChatStore {
       if (!isAbortError(err)) {
         console.error("Chat request failed:", err);
         this.patchChat(key, { failedMessageId: userMessage.id });
+        // Maybe the server is down: find out now rather than at the next poll.
+        void connection.check();
       }
     } finally {
       if (this.controllers.get(key) === controller) {

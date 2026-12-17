@@ -2,7 +2,33 @@ import { memo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+import { CodeBlock } from "@/components/chat/code-block";
 import { cn } from "@/lib/utils";
+
+/** Just enough of a hast node to read a code block's language and text. */
+interface HastNode {
+  type: string;
+  value?: string;
+  tagName?: string;
+  properties?: { className?: unknown };
+  children?: HastNode[];
+}
+
+function hastText(node: HastNode | undefined): string {
+  if (!node) return "";
+  if (node.type === "text") return node.value ?? "";
+  return (node.children ?? []).map(hastText).join("");
+}
+
+function codeLanguage(code: HastNode | undefined): string | null {
+  const classes = code?.properties?.className;
+  if (!Array.isArray(classes)) return null;
+  for (const c of classes) {
+    const match = /^language-(.+)$/.exec(String(c));
+    if (match) return match[1];
+  }
+  return null;
+}
 
 /** Drop react-markdown's `node` (it must not reach the DOM) and merge our classes
  *  with any it passes, e.g. `language-ts` on fenced code. */
@@ -39,19 +65,35 @@ const components: Components = {
   },
   // Inline code. Code inside <pre> is restyled by the `pre` rule below.
   code: (props) => <code {...md(props, "rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.875em]")} />,
-  pre: (props) => <pre {...md(props, "my-4 overflow-x-auto rounded-xl bg-code p-4 font-mono text-sm leading-relaxed text-code-foreground [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-[length:inherit]")} />,
+  // Fenced code: header with language + copy; the code scrolls inside its own box.
+  pre: ({ node, children }) => {
+    const code = (node as HastNode | undefined)?.children?.find((c) => c.tagName === "code");
+    return (
+      <CodeBlock
+        language={codeLanguage(code)}
+        code={hastText(code).replace(/\n$/, "")}
+        className="overflow-x-auto p-4 font-mono text-sm leading-relaxed [overflow-wrap:normal] [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-[length:inherit]"
+      >
+        {children}
+      </CodeBlock>
+    );
+  },
+  // Wide tables scroll inside their own box; cells don't break words.
   table: (props) => (
-    <div className="my-4 overflow-x-auto">
-      <table {...md(props, "w-full border-collapse text-sm")} />
+    <div className="my-4 max-w-full overflow-x-auto" data-slot="table-scroll">
+      {/* w-max: columns keep their natural width (the box scrolls) instead of
+          squeezing long text to one word per line on narrow screens. */}
+      <table {...md(props, "w-max min-w-full border-collapse text-sm [overflow-wrap:normal]")} />
     </div>
   ),
-  th: (props) => <th {...md(props, "border-b border-border px-3 py-2 text-left font-semibold")} />,
-  td: (props) => <td {...md(props, "border-b border-border/60 px-3 py-2 align-top")} />,
+  th: (props) => <th {...md(props, "max-w-80 border-b border-border px-3 py-2 text-left font-semibold")} />,
+  td: (props) => <td {...md(props, "max-w-80 border-b border-border/60 px-3 py-2 align-top")} />,
 };
 
 export const Markdown = memo(function Markdown({ children }: { children: string }) {
   return (
-    <div className="text-base leading-7 break-words">
+    // overflow-wrap:anywhere: long words and URLs wrap instead of widening the page.
+    <div className="min-w-0 text-base leading-7 [overflow-wrap:anywhere]">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
         {children}
       </ReactMarkdown>
