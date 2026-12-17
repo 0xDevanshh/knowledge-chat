@@ -61,6 +61,7 @@ function fromRecord(m: MessageRecord): Message {
     supportPhone: m.support_phone,
     confidence: m.confidence,
     feedback: m.feedback,
+    cached: m.cached ?? false,
   };
 }
 
@@ -78,6 +79,8 @@ function toAssistantMessage(res: ChatResponse): Message {
     supportPhone: res.support_phone,
     confidence: res.confidence,
     feedback: null,
+    cached: res.cached ?? false,
+    cacheSimilarity: res.cache_similarity ?? null,
   };
 }
 

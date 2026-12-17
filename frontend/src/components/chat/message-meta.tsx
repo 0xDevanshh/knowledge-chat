@@ -1,6 +1,6 @@
 "use client";
 
-import { BookOpenIcon, CircleHelpIcon, type LucideIcon } from "lucide-react";
+import { BookOpenIcon, CircleHelpIcon, ZapIcon, type LucideIcon } from "lucide-react";
 
 import { SourcesList, SourcesToggle } from "@/components/chat/sources";
 import { Collapsible } from "@/components/ui/collapsible";
@@ -10,8 +10,8 @@ import type { Message } from "@/lib/types";
 
 /**
  * How each `answered_by` value is labelled. A new backend value only needs a
- * line here, e.g. `cache: { label: "Cached", Icon: ZapIcon },` (and widening
- * `AnsweredBy` in lib/types.ts). Unknown values render no label.
+ * line here (and widening `AnsweredBy` in lib/types.ts). Unknown values
+ * render no label. Cache hits keep their original source; see CachedLabel.
  */
 const ANSWERED_BY: Record<string, { label: string; Icon: LucideIcon }> = {
   faq: { label: "FAQ", Icon: CircleHelpIcon },
@@ -44,16 +44,34 @@ function AnsweredByLabel({ answeredBy, confidence }: Pick<Message, "answeredBy" 
   );
 }
 
+function CachedLabel({ similarity }: { similarity?: number | null }) {
+  // Saved chats only know that an answer was cached, not how close the match was.
+  const tip =
+    similarity == null
+      ? "Answered instantly from cache"
+      : `Answered instantly from cache · ${Math.round(similarity * 100)}% match`;
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span tabIndex={0} aria-label={`Cached. ${tip}`} className={pillClass} />}>
+        <ZapIcon className="size-3.5" aria-hidden />
+        Cached
+      </TooltipTrigger>
+      <TooltipContent side="top">{tip}</TooltipContent>
+    </Tooltip>
+  );
+}
+
 export function MessageMeta({ message }: { message: Message }) {
   const groups = groupSources(message.sources ?? []);
   const hasLabel = Boolean(message.answeredBy && ANSWERED_BY[message.answeredBy]);
   // Chitchat (and escalations with no sources) carry nothing to show.
-  if (!hasLabel && groups.length === 0) return null;
+  if (!hasLabel && !message.cached && groups.length === 0) return null;
 
   return (
     <Collapsible>
       <div className="flex flex-wrap items-center gap-2">
         <AnsweredByLabel answeredBy={message.answeredBy} confidence={message.confidence} />
+        {message.cached && <CachedLabel similarity={message.cacheSimilarity} />}
         {groups.length > 0 && <SourcesToggle count={groups.length} />}
       </div>
       {groups.length > 0 && <SourcesList groups={groups} />}

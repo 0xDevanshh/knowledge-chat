@@ -27,6 +27,10 @@ export interface ChatResponse {
   support_phone: string | null;
   sources: string[];
   followup_suggestions: string[];
+  /** Served from the semantic cache; `answered_by` keeps the original source. */
+  cached: boolean;
+  /** 0–1 match between this question and the cached one; null on a miss. */
+  cache_similarity: number | null;
   conversation_id: string;
   conversation_title: string;
   /** Id of the saved assistant message. */
@@ -52,6 +56,8 @@ export interface MessageRecord {
   sources: string[];
   followup_suggestions: string[];
   feedback: Feedback;
+  /** Served from the semantic cache (the similarity isn't saved). */
+  cached: boolean;
   /** ISO 8601, UTC. */
   created_at: string;
 }
@@ -101,6 +107,9 @@ export interface Message {
   supportPhone?: string | null;
   confidence?: number | null;
   feedback?: Feedback;
+  cached?: boolean;
+  /** 0–1; only known for answers received in this tab. */
+  cacheSimilarity?: number | null;
 }
 
 /** One row in the sidebar's history list. */
