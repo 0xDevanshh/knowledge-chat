@@ -1,7 +1,12 @@
 from langgraph.graph import END, StateGraph
 from sqlalchemy.orm import Session
 
-from app.services.cache.graph_nodes import cache_lookup, cache_precheck, cache_router
+from app.services.cache.graph_nodes import (
+    cache_lookup,
+    cache_precheck,
+    cache_router,
+    cache_store,
+)
 from app.services.chitchat import chitchat_reply
 from app.services.followup import (
     escalation_decision_router,
@@ -56,6 +61,7 @@ def build_graph(db: Session):
     graph.add_node("kb_search", kb_search)
     graph.add_node("score_confidence", score_confidence)
     graph.add_node("synthesize", synthesize)
+    graph.add_node("cache_store", cache_store)
     graph.add_node("check_escalation", _check_escalation_node)
     graph.add_node("suggest_followups", suggest_followups)
     graph.add_node("escalate", make_escalate_node(db))
@@ -111,7 +117,8 @@ def build_graph(db: Session):
     )
 
     graph.add_edge("chitchat", END)
-    graph.add_edge("synthesize", END)
+    graph.add_edge("synthesize", "cache_store")
+    graph.add_edge("cache_store", END)
     graph.add_edge("escalate", END)
 
     return graph.compile()

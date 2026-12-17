@@ -12,6 +12,7 @@ import sys
 import uuid
 from pathlib import Path
 
+from app.services.cache import semantic_cache
 from app.services.knowledge_base.documents import ALLOWED_EXTENSIONS as KB_SUFFIXES
 from app.services.knowledge_base.ingestion import (
     DocumentExtractionError,
@@ -137,6 +138,10 @@ def main() -> None:
         total = ingest_faqs(args.path)
 
     print(f"done — {total} item(s) ingested into '{args.collection}'")
+
+    # Cached answers may be built on content that just changed.
+    removed = semantic_cache.clear()
+    print(f"cleared {removed} semantic cache entr(ies)")
 
 
 if __name__ == "__main__":

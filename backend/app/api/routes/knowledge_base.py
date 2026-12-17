@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.db.session import get_db
+from app.services.cache import semantic_cache
 from app.services.knowledge_base.documents import (
     ValidationError,
     create_document,
@@ -43,6 +44,15 @@ from app.services.knowledge_base.ingestion import (
 )
 
 logger = logging.getLogger("app.api.routes.knowledge_base")
+
+
+def _invalidate_cache() -> None:
+    """Cached answers may quote content that just changed, so drop them all.
+    Called whenever a document's vectors were (or may have been) touched,
+    including failed (re)indexing, which can leave old chunks deleted."""
+    semantic_cache.clear()
+
+
 router = APIRouter(prefix="/api/knowledge-base", tags=["knowledge-base"])
 
 
@@ -109,6 +119,8 @@ async def upload_document(
         logger.error("KB indexing failed unexpectedly for document %s: %s", doc.id, e, exc_info=True)
         mark_failed(db, doc, "Failed to index document due to an internal error.")
         raise HTTPException(500, "Document saved but indexing failed due to an internal error.") from e
+    finally:
+        _invalidate_cache()
 
     mark_indexed(db, doc, chunk_count)
     logger.info("KB document indexed: id=%s chunks=%d", doc.id, chunk_count)
@@ -137,6 +149,7 @@ def delete_document(document_id: str, db: Session = Depends(get_db)) -> dict:
     except Exception as e:
         logger.error("KB delete: failed to remove vectors for %s: %s", doc.id, e, exc_info=True)
         raise HTTPException(500, "Failed to delete document vectors; nothing was removed.") from e
+    _invalidate_cache()
 
     try:
         file_path = resolve_document_path(doc.category, doc.stored_filename)
@@ -196,6 +209,8 @@ def reindex_document(document_id: str, db: Session = Depends(get_db)) -> dict:
         logger.error("KB re-index failed unexpectedly for %s: %s", doc.id, e, exc_info=True)
         mark_failed(db, doc, "Failed to re-index document due to an internal error.")
         raise HTTPException(500, "Re-index failed due to an internal error.") from e
+    finally:
+        _invalidate_cache()
 
     mark_indexed(db, doc, chunk_count)
     logger.info("KB document re-indexed: id=%s chunks=%d", doc.id, chunk_count)
