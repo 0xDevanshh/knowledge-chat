@@ -27,13 +27,16 @@ const components: Components = {
   li: (props) => <li {...md(props, "pl-1 [&>ol]:my-1.5 [&>ul]:my-1.5")} />,
   blockquote: (props) => <blockquote {...md(props, "my-3 border-l-2 border-muted-foreground/40 pl-4 text-muted-foreground")} />,
   hr: (props) => <hr {...md(props, "my-6 border-border")} />,
-  a: (props) => (
-    <a
-      {...md(props, "font-medium underline decoration-muted-foreground/50 underline-offset-2 hover:decoration-foreground")}
-      target="_blank"
-      rel="noopener noreferrer"
-    />
-  ),
+  // Web links open in a new tab; mailto:/tel: (GFM autolinks emails) stay as-is.
+  a: (props) => {
+    const external = /^https?:\/\//i.test(props.href ?? "");
+    return (
+      <a
+        {...md(props, "font-medium underline decoration-muted-foreground/50 underline-offset-2 hover:decoration-foreground")}
+        {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+      />
+    );
+  },
   // Inline code. Code inside <pre> is restyled by the `pre` rule below.
   code: (props) => <code {...md(props, "rounded-md bg-muted px-1.5 py-0.5 font-mono text-[0.875em]")} />,
   pre: (props) => <pre {...md(props, "my-4 overflow-x-auto rounded-xl bg-code p-4 font-mono text-sm leading-relaxed text-code-foreground [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-[length:inherit]")} />,

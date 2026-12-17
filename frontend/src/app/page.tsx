@@ -33,7 +33,7 @@ export default function Home() {
         ) : (
           <>
             <div className="flex-1">
-              <MessageList messages={messages} isLoading={isLoading} failedMessageId={failedMessageId} onRetry={retry} />
+              <MessageList messages={messages} isLoading={isLoading} failedMessageId={failedMessageId} onRetry={retry} onSend={send} />
             </div>
             <div className="sticky bottom-0 bg-background px-4 pb-3">
               <Composer onSend={send} isLoading={isLoading} onStop={stop} autoFocus />
