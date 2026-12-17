@@ -28,7 +28,7 @@ os.environ["ENABLE_KB_MANAGER"] = "true"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app.db.models import ChatMessageRecord, Conversation, KnowledgeDocument  # noqa: E402
+from app.db.models import ChatMessageRecord, Conversation, KnowledgeDocument, SupportTicket  # noqa: E402
 from app.db.session import SessionLocal  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services.vectorstore.chroma_client import knowledge_base  # noqa: E402
@@ -42,7 +42,7 @@ def client():
 
 @pytest.fixture(autouse=True)
 def _isolated_kb_state():
-    """Every test starts and ends with an empty KB registry, no chat history,
+    """Every test starts and ends with an empty KB registry, no chat history or tickets,
     an empty Chroma knowledge_base collection, and an empty knowledgebase/
     folder, so tests never see data left behind by another test."""
     yield
@@ -52,6 +52,7 @@ def _isolated_kb_state():
         db.query(KnowledgeDocument).delete()
         db.query(ChatMessageRecord).delete()
         db.query(Conversation).delete()
+        db.query(SupportTicket).delete()
         db.commit()
     finally:
         db.close()

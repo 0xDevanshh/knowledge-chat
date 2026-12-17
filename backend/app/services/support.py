@@ -19,6 +19,8 @@ def create_support_ticket(
     intent: str | None,
     entities: dict[str, str] | None,
     escalation_reason: str | None,
+    message_id: str | None = None,
+    user_comment: str | None = None,
 ) -> SupportTicket:
     ticket = SupportTicket(
         user_id=user_id,
@@ -28,6 +30,8 @@ def create_support_ticket(
         intent=intent,
         entities_json=json.dumps(entities or {}),
         escalation_reason=escalation_reason,
+        message_id=message_id,
+        user_comment=user_comment,
     )
     db.add(ticket)
     db.commit()

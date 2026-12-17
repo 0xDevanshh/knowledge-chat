@@ -1,15 +1,16 @@
 import json
 import logging
 from datetime import timedelta
-from typing import Literal
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_user_id
+from app.api.deps import get_optional_user_id, get_user_id
 from app.api.routes.conversations import get_owned_conversation
+from app.api.routes.messages import get_owned_assistant_message
 from app.core.config import settings
 from app.db.models import ChatMessageRecord, Conversation, utc_now
 from app.db.session import get_db
@@ -150,9 +151,14 @@ def post_chat(
 
 
 class FeedbackTicketRequest(BaseModel):
-    user_id: str
     query: str
     draft_answer: str | None = None
+    # The disliked answer, so the ticket links back to it.
+    message_id: str | None = None
+    # Optional "What went wrong?" text from the user.
+    comment: Annotated[str, StringConstraints(strip_whitespace=True, max_length=2000)] | None = None
+    # Deprecated: use the X-User-Id header. Still accepted when the header is absent.
+    user_id: str | None = None
 
 
 class FeedbackTicketResponse(BaseModel):
@@ -162,23 +168,37 @@ class FeedbackTicketResponse(BaseModel):
 
 
 @router.post("/feedback/ticket", response_model=FeedbackTicketResponse)
-def post_feedback_ticket(request: FeedbackTicketRequest, db: Session = Depends(get_db)) -> FeedbackTicketResponse:
-    """Creates a support ticket from a user's negative end-of-chat feedback.
+def post_feedback_ticket(
+    request: FeedbackTicketRequest,
+    header_user_id: str | None = Depends(get_optional_user_id),
+    db: Session = Depends(get_db),
+) -> FeedbackTicketResponse:
+    """Creates a support ticket from a user's negative feedback on an answer.
 
     Independent of the LangGraph escalation path (Layer 3) — this fires from
-    the frontend's post-conversation feedback prompt, not from a low-confidence
-    KB answer, so it always carries confidence=0.0 and its own reason tag.
+    the frontend's thumbs-down prompt, not from a low-confidence KB answer, so
+    it always carries confidence=0.0 and its own reason tag.
     """
-    logger.info("Received POST /chat/feedback/ticket request. User ID: %s", request.user_id)
+    user_id = header_user_id or (request.user_id or "").strip()
+    if not user_id:
+        raise HTTPException(status_code=400, detail="Missing X-User-Id header.")
+    logger.info("Received POST /chat/feedback/ticket request. User ID: %s, message: %s", user_id, request.message_id)
+
+    if request.message_id:
+        # Only the user's own answers can be linked (404 otherwise).
+        get_owned_assistant_message(db, request.message_id, user_id)
+
     ticket = create_support_ticket(
         db,
-        request.user_id,
+        user_id,
         request.query,
         draft_answer=request.draft_answer,
         confidence=0.0,
         intent=None,
         entities=None,
         escalation_reason="user_feedback_negative",
+        message_id=request.message_id,
+        user_comment=request.comment or None,
     )
     return FeedbackTicketResponse(
         ticket_id=str(ticket.id),

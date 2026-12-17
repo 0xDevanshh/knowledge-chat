@@ -46,7 +46,7 @@ Fill in `.env`:
 
 `GROQ_API_KEY` and `DATABASE_URL` are secrets — `.env` is gitignored, never commit it.
 
-You also need a reachable Postgres database matching `DATABASE_URL` (only used for `support_tickets` — create the role/db yourself if they don't exist yet, e.g. `createuser <user> && createdb -O <user> knowledge_chat`). Tables are created automatically on app startup (`Base.metadata.create_all` in `app/main.py`), no migration step needed.
+You also need a reachable Postgres database matching `DATABASE_URL` (only used for `support_tickets` — create the role/db yourself if they don't exist yet, e.g. `createuser <user> && createdb -O <user> knowledge_chat`). Tables are created automatically on app startup (`Base.metadata.create_all` in `app/main.py`), no migration step needed. Columns added to existing tables later are added on startup by `app/db/migrations.py` (nullable columns only).
 
 ## Content layout
 
@@ -139,6 +139,8 @@ frontend generates and keeps in localStorage); a missing or invalid header is a 
 - `GET /conversations/{id}` — one conversation with all its messages
 - `PATCH /conversations/{id}` — body `{"title": "..."}` (1–100 characters) renames it
 - `DELETE /conversations/{id}` — deletes it and its messages (`204`)
+- `PATCH /messages/{id}/feedback` — body `{"feedback": "up" | "down" | null}` (null clears) on one of the caller's assistant messages; returns the updated message. Anything else is a `404`
+- `POST /chat/feedback/ticket` — body `{"query": "...", "draft_answer": "...", "message_id": "...", "comment": "..."}` (all but `query` optional) creates a support ticket from negative feedback, linked to the disliked answer when `message_id` is given (must be the caller's assistant message). Returns `ticket_id`, `support_email`, `support_phone`. A legacy `user_id` in the body is still accepted when the header is missing
 
 Quick manual check once the server is up:
 

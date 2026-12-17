@@ -1,8 +1,7 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.session import Base
@@ -20,7 +19,8 @@ def new_uuid() -> str:
 class SupportTicket(Base):
     __tablename__ = "support_tickets"
 
-    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    # Generic Uuid: native UUID on Postgres (same schema as before), CHAR(32) on SQLite.
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
     user_id: Mapped[str] = mapped_column(String, nullable=False)
     query: Mapped[str] = mapped_column(Text, nullable=False)
     draft_answer: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -30,6 +30,11 @@ class SupportTicket(Base):
     escalation_reason: Mapped[str | None] = mapped_column(String, nullable=True)
     status: Mapped[str] = mapped_column(String, default="open")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utc_now)
+    # Added after the table first shipped (see app/db/migrations.py). The
+    # disliked answer this ticket came from, if any; deliberately not a foreign
+    # key, so the ticket survives the chat being deleted.
+    message_id: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    user_comment: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class KnowledgeDocument(Base):
@@ -41,9 +46,8 @@ class KnowledgeDocument(Base):
     produced, so it never changes across re-indexing — that's what makes
     "delete/re-index this document's vectors only" possible.
 
-    Uses a plain `String` id (not the Postgres-specific UUID type `SupportTicket`
-    uses) so this table also works against SQLite in tests without a running
-    Postgres instance.
+    Uses a plain `String` id so this table also works against SQLite in tests
+    without a running Postgres instance.
     """
 
     __tablename__ = "knowledge_documents"
