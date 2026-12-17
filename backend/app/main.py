@@ -6,7 +6,7 @@ from app.api.routes.chat import router as chat_router
 from app.api.routes.knowledge_base import router as kb_router
 from app.core.config import settings
 from app.db.session import Base, engine
-from app.db import models  # noqa: F401 (registers SupportTicket on Base.metadata)
+from app.db import models  # noqa: F401 (registers every model on Base.metadata)
 
 # Configure logging
 logging.basicConfig(
@@ -18,12 +18,19 @@ logger.info("Initializing Knowledge Chat backend application...")
 
 app = FastAPI(title="Knowledge Chat")
 
-# TEMP: Postgres is only used for SupportTicket (escalation); not needed for RAG/Chroma work.
-# Don't let a missing/unreachable DB block startup. Revert once Postgres is available again.
+# Create missing tables. An unreachable database must not stop the app from
+# starting (health checks and FAQ/KB answers still work), but say so clearly.
+# Only the exception type is logged: driver messages can include connection
+# details from DATABASE_URL.
 try:
     Base.metadata.create_all(engine)
-except Exception:
-    logger.warning("Skipping DB table creation - PostgreSQL unavailable (escalation/SupportTicket will not work)", exc_info=True)
+    logger.info("Database ready (%s).", engine.dialect.name)
+except Exception as e:
+    logger.error(
+        "DATABASE UNREACHABLE (%s): tables were not created. Chat history and support tickets "
+        "will fail until the database is reachable. Check DATABASE_URL in backend/.env.",
+        type(e).__name__,
+    )
 
 app.add_middleware(
     CORSMiddleware,

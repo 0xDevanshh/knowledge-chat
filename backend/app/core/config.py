@@ -10,7 +10,9 @@ class Settings(BaseSettings):
     groq_api_key: str = ""
     groq_model: str = "openai/gpt-oss-120b"
 
-    database_url: str = "postgresql://postgres:postgres@localhost:5432/knowledge_chat"
+    # +psycopg2 matches the driver in requirements.txt (a bare postgresql:// makes
+    # SQLAlchemy 2.1 look for psycopg 3, which isn't installed).
+    database_url: str = "postgresql+psycopg2://postgres:postgres@localhost:5432/knowledge_chat"
 
     chroma_persist_dir: str = "./chroma_data"
 
