@@ -3,7 +3,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes.chat import router as chat_router
-# from app.api.routes.knowledge_base import router as kb_router
+from app.api.routes.knowledge_base import router as kb_router
 from app.core.config import settings
 from app.db.session import Base, engine
 from app.db import models  # noqa: F401 (registers SupportTicket on Base.metadata)
@@ -33,10 +33,10 @@ app.add_middleware(
 )
 
 app.include_router(chat_router)
-# if settings.enable_kb_manager:
-#     app.include_router(kb_router)
-# else:
-#     logger.info("Knowledge-base manager API disabled (ENABLE_KB_MANAGER=false)")
+if settings.enable_kb_manager:
+    app.include_router(kb_router)
+else:
+    logger.info("Knowledge-base manager API disabled (ENABLE_KB_MANAGER=false)")
 
 
 @app.get("/health")
