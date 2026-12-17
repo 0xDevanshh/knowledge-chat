@@ -30,6 +30,9 @@ export interface ChatState {
   isSending: boolean;
   /** Id of the user message whose request failed (it has no reply yet). */
   failedMessageId: string | null;
+  /** What to show for that failure, when it's more specific than the generic
+   *  error line (e.g. the AI service's usage limit). */
+  failedReason: string | null;
 }
 
 export interface StoreState {
@@ -43,8 +46,14 @@ export interface StoreState {
   draftKey: string;
 }
 
+/** 503 means the AI service hit its usage limit; the backend's message says
+ *  so plainly. Other failures keep the generic line. */
+function failureReason(err: unknown): string | null {
+  return err instanceof ApiError && err.status === 503 ? err.message : null;
+}
+
 function emptyChat(key: string, conversationId: string | null, status: ChatStatus = "ready"): ChatState {
-  return { key, conversationId, title: null, messages: [], status, isSending: false, failedMessageId: null };
+  return { key, conversationId, title: null, messages: [], status, isSending: false, failedMessageId: null, failedReason: null };
 }
 
 function fromRecord(m: MessageRecord): Message {
@@ -249,7 +258,7 @@ export class ChatStore {
     if (!chat) return;
     const controller = new AbortController();
     this.controllers.set(key, controller);
-    this.patchChat(key, { isSending: true, failedMessageId: null });
+    this.patchChat(key, { isSending: true, failedMessageId: null, failedReason: null });
 
     const index = chat.messages.findIndex((m) => m.id === userMessage.id);
     try {
@@ -297,7 +306,7 @@ export class ChatStore {
       // Stopped by the user: keep their message, show no error.
       if (!isAbortError(err)) {
         console.error("Chat request failed:", err);
-        this.patchChat(key, { failedMessageId: userMessage.id });
+        this.patchChat(key, { failedMessageId: userMessage.id, failedReason: failureReason(err) });
         // Maybe the server is down: find out now rather than at the next poll.
         void connection.check();
       }

@@ -8,6 +8,8 @@ interface MessageListProps {
   messages: MessageType[];
   isLoading: boolean;
   failedMessageId: string | null;
+  /** Specific text for the error line; the generic message when null. */
+  failedReason?: string | null;
   onRetry: () => void;
   /** Sends a follow-up suggestion as a new user message. */
   onSend: (text: string) => void;
@@ -22,10 +24,10 @@ function LoadingLine() {
   );
 }
 
-function ErrorLine({ onRetry }: { onRetry: () => void }) {
+function ErrorLine({ reason, onRetry }: { reason?: string | null; onRetry: () => void }) {
   return (
     <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 text-destructive">
-      <span>Something went wrong. Try again.</span>
+      <span>{reason ?? "Something went wrong. Try again."}</span>
       <Button variant="ghost" size="sm" onClick={onRetry} className="text-foreground">
         <RotateCcwIcon aria-hidden />
         Retry
@@ -34,7 +36,7 @@ function ErrorLine({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-export function MessageList({ messages, isLoading, failedMessageId, onRetry, onSend, onFeedback }: MessageListProps) {
+export function MessageList({ messages, isLoading, failedMessageId, failedReason, onRetry, onSend, onFeedback }: MessageListProps) {
   const last = messages.at(-1);
   // Question each answer replies to: the closest user message before it.
   const questions = new Map<string, string>();
@@ -64,7 +66,7 @@ export function MessageList({ messages, isLoading, failedMessageId, onRetry, onS
         );
       })}
       {isLoading && <LoadingLine />}
-      {showError && <ErrorLine onRetry={onRetry} />}
+      {showError && <ErrorLine reason={failedReason} onRetry={onRetry} />}
     </div>
   );
 }

@@ -1,8 +1,41 @@
+import math
+
+import groq
 from groq import Groq
 
 from app.core.config import settings
 
 _client = Groq(api_key=settings.groq_api_key)
+
+_RATE_LIMIT_CODES = {"rate_limit_exceeded", "insufficient_quota", "quota_exceeded"}
+
+
+class LLMRateLimitError(Exception):
+    """The LLM provider refused the call because a rate limit or usage quota
+    was reached. Carries only the Retry-After hint, never the provider's
+    error body (which names the account and its limits)."""
+
+    def __init__(self, retry_after: int | None = None):
+        super().__init__("LLM rate limit or quota reached")
+        self.retry_after = retry_after
+
+
+def _retry_after_seconds(err: groq.APIStatusError) -> int | None:
+    try:
+        value = err.response.headers.get("retry-after")
+        seconds = math.ceil(float(value)) if value is not None else None
+    except (AttributeError, TypeError, ValueError):
+        return None
+    return seconds if seconds is not None and seconds >= 0 else None
+
+
+def _is_rate_limit(err: groq.APIStatusError) -> bool:
+    if isinstance(err, groq.RateLimitError) or err.status_code == 429:
+        return True
+    body = err.body if isinstance(err.body, dict) else {}
+    detail = body.get("error", body)
+    code = detail.get("code") if isinstance(detail, dict) else None
+    return code in _RATE_LIMIT_CODES
 
 
 def chat_completion(
@@ -12,14 +45,20 @@ def chat_completion(
 ) -> str:
     kwargs = {} if temperature is None else {"temperature": temperature}
 
-    response = _client.chat.completions.create(
-        model=settings.groq_model,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        **kwargs,
-    )
+    try:
+        response = _client.chat.completions.create(
+            model=settings.groq_model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            **kwargs,
+        )
+    except groq.APIStatusError as e:
+        if _is_rate_limit(e):
+            # `from None`: the original exception's message is the full error body.
+            raise LLMRateLimitError(_retry_after_seconds(e)) from None
+        raise
 
     return response.choices[0].message.content or ""
 

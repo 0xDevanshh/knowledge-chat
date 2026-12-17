@@ -67,6 +67,7 @@ export function ChatView({ conversationId: routeParam }: { conversationId?: stri
   const messages = chat?.messages ?? [];
   const isSending = chat?.isSending ?? false;
   const failedMessageId = chat?.failedMessageId ?? null;
+  const failedReason = chat?.failedReason ?? null;
   // Before the chat entry exists (first render of /c/[id]), treat it as loading.
   const status = chat?.status ?? (conversationId ? "loading" : "ready");
   const title = chat?.title ?? item?.title ?? null;
@@ -147,6 +148,7 @@ export function ChatView({ conversationId: routeParam }: { conversationId?: stri
             messages={messages}
             isLoading={isSending}
             failedMessageId={failedMessageId}
+            failedReason={failedReason}
             onRetry={() => store.retry(conversationId)}
             onSend={send}
             onFeedback={(messageId, feedback) => store.setFeedback(conversationId, messageId, feedback)}

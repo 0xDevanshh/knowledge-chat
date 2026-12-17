@@ -15,6 +15,7 @@ from app.api.routes.messages import get_owned_assistant_message
 from app.core.config import settings
 from app.db.models import ChatMessageRecord, Conversation, utc_now
 from app.db.session import get_db
+from app.services.llm import LLMRateLimitError
 from app.services.pipeline import handle_message
 from app.services.support import create_support_ticket
 
@@ -23,6 +24,7 @@ router = APIRouter(prefix="/chat", tags=["chat"])
 
 HISTORY_LIMIT = 10
 TITLE_MAX_CHARS = 40
+LLM_LIMIT_MESSAGE = "The AI service has reached its usage limit. Please try again later."
 
 
 class ChatMessage(BaseModel):
@@ -106,6 +108,12 @@ def post_chat(
     started = time.perf_counter()
     try:
         result = handle_message(db, user_id, request.message, history)
+    except LLMRateLimitError as e:
+        logger.warning(
+            "LLM rate limit or quota reached for User ID: %s (retry_after=%s)", user_id, e.retry_after,
+        )
+        headers = {"Retry-After": str(e.retry_after)} if e.retry_after is not None else None
+        raise HTTPException(503, LLM_LIMIT_MESSAGE, headers=headers) from None
     except Exception as e:
         logger.error("Exception occurred while handling chat message for User ID: %s: %s", user_id, str(e), exc_info=True)
         raise
