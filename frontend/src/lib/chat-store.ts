@@ -8,11 +8,12 @@ import {
   listConversations,
   renameConversation,
   sendChatMessage,
+  setMessageFeedback,
 } from "@/lib/api";
 import { toHistory } from "@/lib/chat-history";
 import { makeTitle } from "@/lib/conversation-title";
 import { createId } from "@/lib/id";
-import type { ChatResponse, ConversationItem, Message, MessageRecord } from "@/lib/types";
+import type { ChatResponse, ConversationItem, Feedback, Message, MessageRecord } from "@/lib/types";
 
 export type ChatStatus = "loading" | "ready" | "not-found" | "error";
 
@@ -105,6 +106,8 @@ export class ChatStore {
   /** Keys of chats deleted in this tab; late answers for them are dropped. */
   private deleted = new Set<string>();
   private listRequested = false;
+  /** Per-message chain of feedback requests, so they reach the server in click order. */
+  private feedbackQueue = new Map<string, Promise<unknown>>();
 
   // --- useSyncExternalStore plumbing ---------------------------------------
 
@@ -299,6 +302,38 @@ export class ChatStore {
       }
     }
   }
+
+  // --- feedback ----------------------------------------------------------------
+
+  private patchMessage(key: string, messageId: string, patch: Partial<Message>) {
+    const chat = this.state.chats[key];
+    if (!chat) return;
+    this.patchChat(key, { messages: chat.messages.map((m) => (m.id === messageId ? { ...m, ...patch } : m)) });
+  }
+
+  /** Thumbs up/down (null clears). Optimistic; rolls back with a toast on failure. */
+  setFeedback = (conversationId: string | undefined, messageId: string, feedback: Feedback) => {
+    const key = conversationId ? this.keyFor(this.state, conversationId) : this.state.draftKey;
+    const message = this.state.chats[key]?.messages.find((m) => m.id === messageId);
+    if (!message || message.role !== "assistant") return;
+    const previous = message.feedback ?? null;
+    if (previous === feedback) return;
+
+    this.patchMessage(key, messageId, { feedback });
+    const run = () =>
+      setMessageFeedback(messageId, feedback).catch((err: unknown) => {
+        console.error("Saving feedback failed:", err);
+        // Only undo if nothing newer was chosen meanwhile.
+        const current = this.state.chats[key]?.messages.find((m) => m.id === messageId);
+        if (current && (current.feedback ?? null) === feedback) this.patchMessage(key, messageId, { feedback: previous });
+        toast.error("Couldn't save your feedback. Please try again.");
+      });
+    const next = (this.feedbackQueue.get(messageId) ?? Promise.resolve()).then(run);
+    this.feedbackQueue.set(messageId, next);
+    void next.finally(() => {
+      if (this.feedbackQueue.get(messageId) === next) this.feedbackQueue.delete(messageId);
+    });
+  };
 
   // --- rename / delete -----------------------------------------------------------
 

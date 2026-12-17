@@ -2,7 +2,7 @@ import { RotateCcwIcon } from "lucide-react";
 
 import { AssistantMessage, UserMessage } from "@/components/chat/message";
 import { Button } from "@/components/ui/button";
-import type { Message as MessageType } from "@/lib/types";
+import type { Feedback, Message as MessageType } from "@/lib/types";
 
 interface MessageListProps {
   messages: MessageType[];
@@ -11,6 +11,7 @@ interface MessageListProps {
   onRetry: () => void;
   /** Sends a follow-up suggestion as a new user message. */
   onSend: (text: string) => void;
+  onFeedback: (messageId: string, feedback: Feedback) => void;
 }
 
 function LoadingLine() {
@@ -33,24 +34,35 @@ function ErrorLine({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-export function MessageList({ messages, isLoading, failedMessageId, onRetry, onSend }: MessageListProps) {
+export function MessageList({ messages, isLoading, failedMessageId, onRetry, onSend, onFeedback }: MessageListProps) {
   const last = messages.at(-1);
+  // Question each answer replies to: the closest user message before it.
+  const questions = new Map<string, string>();
+  messages.reduce((q, m) => {
+    if (m.role === "user") return m.content;
+    questions.set(m.id, q);
+    return q;
+  }, "");
   const showError = !isLoading && failedMessageId !== null && last?.id === failedMessageId;
 
   return (
     <div role="log" aria-label="Conversation" className="mx-auto flex w-full max-w-3xl flex-col gap-8 px-4 pt-4 pb-10">
-      {messages.map((m) =>
-        m.role === "user" ? (
-          <UserMessage key={m.id} message={m} />
-        ) : (
+      {messages.map((m) => {
+        if (m.role === "user") return <UserMessage key={m.id} message={m} />;
+        const latest = !isLoading && m.id === last?.id;
+        return (
           <AssistantMessage
             key={m.id}
             message={m}
-            showFollowups={!isLoading && m.id === last?.id}
+            showFollowups={latest}
             onFollowup={onSend}
+            question={questions.get(m.id) ?? ""}
+            showActions={!isLoading}
+            pinActions={latest}
+            onFeedback={onFeedback}
           />
-        ),
-      )}
+        );
+      })}
       {isLoading && <LoadingLine />}
       {showError && <ErrorLine onRetry={onRetry} />}
     </div>

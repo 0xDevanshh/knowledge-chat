@@ -127,6 +127,7 @@ export function ChatView({ conversationId: routeParam }: { conversationId?: stri
             failedMessageId={failedMessageId}
             onRetry={() => store.retry(conversationId)}
             onSend={send}
+            onFeedback={(messageId, feedback) => store.setFeedback(conversationId, messageId, feedback)}
           />
         </div>
         <div className="sticky bottom-0 bg-background px-4 pb-3">

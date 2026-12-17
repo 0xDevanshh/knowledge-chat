@@ -3,7 +3,9 @@ import type {
   ChatResponse,
   ConversationDetail,
   ConversationSummary,
+  Feedback,
   HealthResponse,
+  MessageRecord,
   TicketRequest,
   TicketResponse,
 } from "@/lib/types";
@@ -164,7 +166,20 @@ export function sendChatMessage(req: ChatRequest, signal?: AbortSignal): Promise
 }
 
 export function createSupportTicket(req: TicketRequest): Promise<TicketResponse> {
-  return request<TicketResponse>("/chat/feedback/ticket", { method: "POST", body: req });
+  return request<TicketResponse>("/chat/feedback/ticket", {
+    method: "POST",
+    body: req,
+    timeoutMs: CONVERSATIONS_TIMEOUT_MS,
+  });
+}
+
+/** Thumbs up/down on an assistant message; null clears it. */
+export function setMessageFeedback(messageId: string, feedback: Feedback): Promise<MessageRecord> {
+  return request<MessageRecord>(`/messages/${encodeURIComponent(messageId)}/feedback`, {
+    method: "PATCH",
+    body: { feedback },
+    timeoutMs: CONVERSATIONS_TIMEOUT_MS,
+  });
 }
 
 export function listConversations(signal?: AbortSignal): Promise<ConversationSummary[]> {

@@ -65,9 +65,12 @@ export interface ConversationDetail {
 }
 
 export interface TicketRequest {
-  user_id: string;
   query: string;
   draft_answer?: string | null;
+  /** The disliked answer the ticket is about. */
+  message_id?: string | null;
+  /** Optional "What went wrong?" text (max 2000 characters). */
+  comment?: string | null;
 }
 
 export interface TicketResponse {
