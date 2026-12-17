@@ -14,6 +14,10 @@ faqs = _client.get_or_create_collection(
 knowledge_base = _client.get_or_create_collection(
     name=settings.kb_collection_name, metadata={"hnsw:space": "cosine"}
 )
+# Answers keyed by (normalized) question; same local embedding model.
+semantic_cache = _client.get_or_create_collection(
+    name=settings.cache_collection_name, metadata={"hnsw:space": "cosine"}
+)
 
 
 class RetrievedChunk(TypedDict):

@@ -21,6 +21,15 @@ class Settings(BaseSettings):
     faq_collection_name: str = "faqs"
     kb_collection_name: str = "knowledge_base"
 
+    # Semantic answer cache (app/services/cache/semantic_cache.py).
+    semantic_cache_enabled: bool = True
+    cache_collection_name: str = "semantic_cache"
+    # Max cosine distance for a cache hit (0.10 = similarity >= 0.90). Distance
+    # alone can't tell "before/after a workout" apart from a re-wording, so a
+    # contrast-word guard runs on top of it; see the module docstring.
+    cache_distance_threshold: float = 0.10
+    cache_ttl_seconds: int = 604_800  # 7 days
+
     # Registers the /api/knowledge-base/* management router (see app/main.py).
     # Off by default: the router is unauthenticated.
     enable_kb_manager: bool = False
