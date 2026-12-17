@@ -39,6 +39,8 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --color-code: var(--code);
+  --color-code-foreground: var(--code-foreground);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -81,6 +83,9 @@
   --sidebar-accent-foreground: #0d0d0d;
   --sidebar-border: oklch(0 0 0 / 6%);
   --sidebar-ring: #b4b4b4;
+  /* Code blocks stay dark in both themes. */
+  --code: #171717;
+  --code-foreground: #ececec;
 }
 
 .dark {
@@ -115,6 +120,8 @@
   --sidebar-accent-foreground: #ececec;
   --sidebar-border: oklch(1 0 0 / 6%);
   --sidebar-ring: #676767;
+  --code: #171717;
+  --code-foreground: #ececec;
 }
 
 @layer base {
@@ -126,5 +133,38 @@
   }
   html {
     @apply font-sans;
+  }
+}
+
+/* "Searching knowledge base…": a highlight sweeping across muted text. */
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+@utility shimmer-text {
+  color: var(--muted-foreground);
+  background-image: linear-gradient(
+    90deg,
+    var(--muted-foreground) 0%,
+    var(--muted-foreground) 35%,
+    var(--foreground) 50%,
+    var(--muted-foreground) 65%,
+    var(--muted-foreground) 100%
+  );
+  background-size: 200% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer 1.8s linear infinite;
+
+  @media (prefers-reduced-motion: reduce) {
+    animation: none;
+    -webkit-text-fill-color: currentColor;
+    background-image: none;
   }
 }

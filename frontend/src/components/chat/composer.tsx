@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { ArrowUpIcon } from "lucide-react";
+import { ArrowUpIcon, SquareIcon } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
@@ -10,6 +10,9 @@ import { cn } from "@/lib/utils";
 interface ComposerProps {
   onSend: (text: string) => void;
   disabled?: boolean;
+  /** A reply is being fetched: Enter won't send, and the button becomes Stop. */
+  isLoading?: boolean;
+  onStop?: () => void;
   autoFocus?: boolean;
   className?: string;
 }
@@ -20,14 +23,21 @@ function fitToContent(el: HTMLTextAreaElement) {
   el.style.height = `${el.scrollHeight}px`;
 }
 
-export function Composer({ onSend, disabled = false, autoFocus = false, className }: ComposerProps) {
+export function Composer({
+  onSend,
+  disabled = false,
+  isLoading = false,
+  onStop,
+  autoFocus = false,
+  className,
+}: ComposerProps) {
   const [value, setValue] = useState("");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const canSend = !disabled && value.trim() !== "";
+  const canSend = !disabled && !isLoading && value.trim() !== "";
 
   function send() {
     const text = value.trim();
-    if (disabled || !text) return;
+    if (!canSend) return;
     onSend(text);
     setValue("");
     const el = textareaRef.current;
@@ -74,22 +84,41 @@ export function Composer({ onSend, disabled = false, autoFocus = false, classNam
           onKeyDown={handleKeyDown}
           className="max-h-[12.75rem] min-h-9 flex-1 resize-none overflow-y-auto bg-transparent py-1.5 text-base leading-6 outline-none placeholder:text-muted-foreground"
         />
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                type="submit"
-                size="icon"
-                aria-label="Send message"
-                disabled={!canSend}
-                className="size-9 shrink-0 rounded-full disabled:bg-foreground/15 disabled:text-foreground/40 disabled:opacity-100"
-              />
-            }
-          >
-            <ArrowUpIcon className="size-5" />
-          </TooltipTrigger>
-          <TooltipContent side="top">Send message</TooltipContent>
-        </Tooltip>
+        {isLoading ? (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="button"
+                  size="icon"
+                  aria-label="Stop generating"
+                  onClick={onStop}
+                  className="size-9 shrink-0 rounded-full"
+                />
+              }
+            >
+              <SquareIcon className="size-3.5 fill-current" />
+            </TooltipTrigger>
+            <TooltipContent side="top">Stop</TooltipContent>
+          </Tooltip>
+        ) : (
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  type="submit"
+                  size="icon"
+                  aria-label="Send message"
+                  disabled={!canSend}
+                  className="size-9 shrink-0 rounded-full disabled:bg-foreground/15 disabled:text-foreground/40 disabled:opacity-100"
+                />
+              }
+            >
+              <ArrowUpIcon className="size-5" />
+            </TooltipTrigger>
+            <TooltipContent side="top">Send message</TooltipContent>
+          </Tooltip>
+        )}
       </form>
       <p className="px-2 pt-2 text-center text-xs text-muted-foreground">
         Answers come from the knowledge base and may be incomplete.
